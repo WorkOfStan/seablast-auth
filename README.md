@@ -261,12 +261,36 @@ In order to send emails, the `SeablastConstant::USER_MAIL_ENABLED` flag MUST be 
       'cc'   => ['cc1@example.com', 'cc2@example.com'], // optional
       'bcc'  => 'audit@example.com',                    // optional, can be string or array
       'html' => '<p>Open this URL: <a href="https://app.example.com/?token=XYZ">Login</a></p>', // optional
-      // 'replyTo' => 'support@example.com',           // optional
+      // 'replyTo' => 'support@example.com',           // optional, default AuthConstant::REPLY_TO_MAIL_ADDRESS
       // 'from'    => 'custom-from@example.com',       // optional override of defaultFrom
       // 'priority'=> Email::PRIORITY_HIGH,            // optional (1..5), default normal
     ]
   );
 ```
+
+#### Login/registration email content
+
+`UserModel` sends the login/registration email as `multipart/alternative`:
+
+| Part       | Content                                                                                |
+| ---------- | -------------------------------------------------------------------------------------- |
+| Plain text | `TEXT_EMAIL_LOGIN` / `TEXT_EMAIL_REGISTRATION` with `%URL%` moved to its own line      |
+| HTML       | The same text, escaped, with `%URL%` replaced by a button and a fallback link below it |
+
+Deliverability settings (set them in the application's `conf/app.conf.php`):
+
+```php
+    $SBConfig
+        ->setString(SeablastConstant::FROM_MAIL_ADDRESS, 'no-reply@example.com')
+        ->setString(AuthConstant::FROM_MAIL_NAME, 'My App') // From: My App <no-reply@example.com>
+        ->setString(AuthConstant::REPLY_TO_MAIL_ADDRESS, 'info@example.com') // a mailbox that someone reads
+        ->setString(AuthConstant::SUBJECT_EMAIL_REGISTRATION, 'Confirm your registration at example.com')
+        ->setString(AuthConstant::BUTTON_EMAIL_LOGIN, 'Log in') // default `Přihlásit se`
+        ->setString(AuthConstant::BUTTON_EMAIL_REGISTRATION, 'Confirm registration'); // default `Potvrdit registraci`
+```
+
+`REPLY_TO_MAIL_ADDRESS` is the default Reply-To of every `MailOut::send()` call without the `replyTo` option.
+Prefer a transactional subject (e.g. "Confirm registration") over a promotional one (e.g. "Join us").
 
 #### Local login-email testing with Mailpit
 

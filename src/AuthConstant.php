@@ -10,6 +10,14 @@ namespace Seablast\Auth;
  */
 class AuthConstant
 {
+    /**
+     * @var string string: Label of the button in the HTML login email
+     */
+    public const BUTTON_EMAIL_LOGIN = 'AuthApp:BUTTON_EMAIL_LOGIN';
+    /**
+     * @var string string: Label of the button in the HTML registration email
+     */
+    public const BUTTON_EMAIL_REGISTRATION = 'AuthApp:BUTTON_EMAIL_REGISTRATION';
     /** @var string Comma-separated exact frontend hostnames allowed for this deployment */
     public const CLOUDFLARE_TURNSTILE_HOSTNAMES = 'AuthApp:CLOUDFLARE_TURNSTILE_HOSTNAMES';
     /** @var string Private Cloudflare Turnstile secret key */
@@ -48,6 +56,10 @@ class AuthConstant
      * @var string Google Client ID
      */
     public const GOOGLE_CLIENT_ID = 'AuthApp:GOOGLE_CLIENT_ID';
+    /**
+     * @var string string: Default Reply-To address of sent emails (a mailbox that someone reads)
+     */
+    public const REPLY_TO_MAIL_ADDRESS = 'AuthApp:REPLY_TO_MAIL_ADDRESS';
     /**
      * @var string A fully qualified URL for a social login success page (empty string = just reload)
      */

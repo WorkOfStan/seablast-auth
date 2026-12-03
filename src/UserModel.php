@@ -563,7 +563,8 @@ class UserModel implements SeablastModelInterface
     /**
      * Sends registration or login email with URL with token.
      *
-     * URL is placed instead of %URL% in AppConstant::TEXT_EMAIL_XXX.
+     * URL is placed instead of %URL% in AuthConstant::TEXT_EMAIL_XXX. The email is multipart/alternative:
+     * plain text with the URL on its own line and HTML with a button labelled by AuthConstant::BUTTON_EMAIL_XXX.
      *
      * @param string $emailAddress
      * @param string $token
@@ -572,38 +573,29 @@ class UserModel implements SeablastModelInterface
     private function sendLoginEmail(string $emailAddress, string $token): void
     {
         $loginUrl = $this->buildLoginUrl($token);
-        $plainText = str_replace(
-            '%URL%',
-            $loginUrl,
-            $this->configuration->getString(
-                $this->user->isNewUser() ? AuthConstant::TEXT_EMAIL_REGISTRATION : AuthConstant::TEXT_EMAIL_LOGIN
-            )
+        $isNewUser = $this->user->isNewUser();
+        $template = $this->configuration->getString(
+            $isNewUser ? AuthConstant::TEXT_EMAIL_REGISTRATION : AuthConstant::TEXT_EMAIL_LOGIN
         );
+        $plainText = LoginEmailRenderer::plainText($template, $loginUrl);
         if (!$this->configuration->flag->status(SeablastConstant::USER_MAIL_ENABLED)) {
             Debugger::barDump('Sending emails is not enabled');
             return;
         }
         $sender = new MailOut($this->configuration);
         $subject = $this->configuration->getString(
-            $this->user->isNewUser() ? AuthConstant::SUBJECT_EMAIL_REGISTRATION : AuthConstant::SUBJECT_EMAIL_LOGIN
+            $isNewUser ? AuthConstant::SUBJECT_EMAIL_REGISTRATION : AuthConstant::SUBJECT_EMAIL_LOGIN
         );
-        // Optionally prepare an HTML variant while keeping clean plaintext for clients without HTML.
-        //        $htmlBody = sprintf(
-        //            '<p>%s</p>',
-        //            htmlspecialchars(str_replace("\n", ' ', $plainText), ENT_QUOTES, 'UTF-8')
-        //        );
+        $buttonLabel = $this->configuration->getString(
+            $isNewUser ? AuthConstant::BUTTON_EMAIL_REGISTRATION : AuthConstant::BUTTON_EMAIL_LOGIN
+        );
         $sender->send(
             $emailAddress,
             $subject,
-            $plainText
-            //,
-            //    [
-            //        // 'cc'  => ['cc@example.com'],
-            //        // 'bcc' => 'audit@example.com',
-            //        'html' => $htmlBody,
-            //        // 'replyTo' => 'support@example.com',
-            //        // 'priority' => \Symfony\Component\Mime\Email::PRIORITY_NORMAL,
-            //    ]
+            $plainText,
+            [
+                'html' => LoginEmailRenderer::html($template, $loginUrl, $buttonLabel),
+            ]
         );
         Debugger::barDump($this->configuration->getString(SeablastConstant::FROM_MAIL_ADDRESS), 'Email sent from');
     }

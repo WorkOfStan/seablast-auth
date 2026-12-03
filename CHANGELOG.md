@@ -29,6 +29,9 @@ feat(user-control.latte)!: Require explicit email-login confirmation
 - feat!: **BREAKING CHANGE** Require explicit email-login confirmation and offer account switching while preserving the current account on failure. Custom `user-control.latte` which remains without update, prevents an email link login.
 - Document the ten-confirmation session limit, original fifteen-minute token lifetime, and InnoDB requirements.
 - Clarify that outdated application login templates block email confirmation and require an explicit template update.
+- Condense authentication documentation with contract tables and an email-confirmation flowchart, clarify cookie scope and template upgrades, and organize maintainer validation.
+- Replace the maintainer file tree with linked fully qualified class names and responsibilities.
+- Clarify the README introduction with passwordless email login, role-based authorization, and supporting authentication features.
 
 ### Added
 

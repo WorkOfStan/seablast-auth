@@ -30,7 +30,7 @@ use Webmozart\Assert\Assert;
  *           'cc'   => ['cc1@example.com', 'cc2@example.com'], // optional
  *           'bcc'  => 'audit@example.com',                    // optional, can be string or array
  *           'html' => '<p>Open this URL: <a href="https://app.example.com/?token=XYZ">Login</a></p>', // optional
- *           // 'replyTo' => 'support@example.com',           // optional
+ *           // 'replyTo' => 'support@example.com',           // optional, default AuthConstant::REPLY_TO_MAIL_ADDRESS
  *           // 'from'    => 'custom-from@example.com',       // optional override of defaultFrom
  *           // 'priority'=> Email::PRIORITY_HIGH,            // optional (1..5), default normal
  *       ]
@@ -46,6 +46,8 @@ class MailOut
     private $defaultFrom;
     /** @var MailerInterface */
     private $mailer;
+    /** @var string|null Default Reply-To address used when 'replyTo' option is not provided */
+    private $defaultReplyTo = null;
 
     /**
      * @param SeablastConfiguration $configuration
@@ -66,6 +68,12 @@ class MailOut
             );
         } else {
             $this->defaultFrom = new Address($this->configuration->getString(SeablastConstant::FROM_MAIL_ADDRESS));
+        }
+
+        if ($this->configuration->exists(AuthConstant::REPLY_TO_MAIL_ADDRESS)) {
+            $replyTo = $this->configuration->getString(AuthConstant::REPLY_TO_MAIL_ADDRESS);
+            Assert::email($replyTo, 'Invalid `AuthConstant::REPLY_TO_MAIL_ADDRESS` e-mail address: %s');
+            $this->defaultReplyTo = $replyTo;
         }
 
         $transport = Transport::fromDsn($dsn);
@@ -105,7 +113,8 @@ class MailOut
      *                                       - 'bcc'  => string|string[]  (optional)
      *                                       - 'html' => string           (optional HTML version of the body)
      *                                       - 'from' => string           (optional override of defaultFrom)
-     *                                       - 'replyTo' => string        (optional)
+     *                                       - 'replyTo' => string        (optional override of
+     *                                                                     AuthConstant::REPLY_TO_MAIL_ADDRESS)
      *                                       - 'priority' => int          (1..5) (optional)
      */
     public function send(string $to, string $subject, string $textBody, array $options = []): void
@@ -163,6 +172,8 @@ class MailOut
             Assert::string($options['replyTo'], 'Option "replyTo" must be a string.');
             Assert::email($options['replyTo'], 'Invalid "replyTo" e-mail address: %s');
             $email->replyTo($options['replyTo']);
+        } elseif ($this->defaultReplyTo !== null) {
+            $email->replyTo($this->defaultReplyTo);
         }
 
         // Priority (priorita 1..5)

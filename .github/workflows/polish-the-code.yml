@@ -55,7 +55,7 @@ jobs:
 
   # Note: https://docs.github.com/en/actions/using-workflows/reusing-workflows The strategy property is not supported in any job that calls a reusable workflow.
   php-composer-unit-stan:
-    uses: WorkOfStan/seablast-actions/.github/workflows/php-composer-dependencies-reusable.yml@v0.2.12
+    uses: WorkOfStan/seablast-actions/.github/workflows/php-composer-dependencies-reusable.yml@v0.2.13
     with:
       # JSON
       php-version: '["7.2", "7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"]'
@@ -91,12 +91,12 @@ jobs:
         uses: WorkOfStan/phpcs-fix@v1
         with:
           commit-changes: ${{ github.event_name != 'schedule' }}
-          php-version: "8.2"
+          php-version: "8.4"
           stop-on-manual-fix: true
 
   super-linter:
     needs: phpcs-phpcbf
-    uses: WorkOfStan/seablast-actions/.github/workflows/linter.yml@v0.2.12
+    uses: WorkOfStan/seablast-actions/.github/workflows/linter.yml@v0.2.13
     permissions:
       contents: read
       statuses: write

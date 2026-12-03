@@ -53,10 +53,10 @@ Add the authentication migration path to the application's Phinx configuration:
 
 Avoid conflicts with these application-prefixed tables:
 
-| Migration family | Tables |
-| --- | --- |
-| User | `users`, `roles`, `email_token`, `session_user` |
-| User groups | `group`, `user_group`, `group_activation_tokens` |
+| Migration family | Tables                                           |
+| ---------------- | ------------------------------------------------ |
+| User             | `users`, `roles`, `email_token`, `session_user`  |
+| User groups      | `group`, `user_group`, `group_activation_tokens` |
 
 **InnoDB is required** for foreign keys, confirmed login transactions, and row locks.
 Phinx's MySQL adapter defaults to InnoDB when no engine is specified. Before upgrading,
@@ -66,12 +66,12 @@ need no schema migration for this feature.
 
 ### Group membership validity
 
-| Value | Meaning |
-| --- | --- |
-| `GroupManager::addUserToGroup(..., ?DateTimeInterface $validTo)` | Null grants unlimited membership |
-| `group_activation_tokens.valid_for_days` | Null grants unlimited membership; positive values count 24-hour periods from activation |
-| Membership `valid_to` | Compared with the current hour's start: within-hour expiry takes effect next hour; exact-hour expiry takes effect at that boundary |
-| Activation-token `valid_from` / `valid_to` | Exact validity window, without hourly rounding |
+| Value                                                            | Meaning                                                                                                                            |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GroupManager::addUserToGroup(..., ?DateTimeInterface $validTo)` | Null grants unlimited membership                                                                                                   |
+| `group_activation_tokens.valid_for_days`                         | Null grants unlimited membership; positive values count 24-hour periods from activation                                            |
+| Membership `valid_to`                                            | Compared with the current hour's start: within-hour expiry takes effect next hour; exact-hour expiry takes effect at that boundary |
+| Activation-token `valid_from` / `valid_to`                       | Exact validity window, without hourly rounding                                                                                     |
 
 ### Authentication time limits
 
@@ -79,13 +79,13 @@ Bundled auth routes use Seablast's session. Email/social login stores a fresh to
 `$_SESSION['sbSessionToken']` and only its hash in `session_user`. Confirmed email login
 renews the PHP session ID/cookie before consuming the token; other paths use the existing session.
 
-| Limit | Duration | Renewal / validation |
-| --- | --- | --- |
-| PHP session cookie | Default 3 hours (10,800 s), absolute from issue | `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`; ordinary requests reapply parameters without refreshing expiry; confirmed email login renews it |
-| Session authentication token | Nominal 1 day (86,400 s) inactivity; effectively under 25 hours | Hourly validation boundary; activity refreshes DB timestamp after more than 5 minutes |
-| Remember Me | 30 days (2,592,000 s) | Enabled HTTPS email/social login creates it; successful automatic login rotates it and restarts the period |
-| Login email token | 15 minutes from creation | Opening/reloading confirmation never extends expiry |
-| Login-email resend cooldown | 120 seconds per address | Suppress repeat sends; return the same generic confirmation as accepted requests |
+| Limit                        | Duration                                                        | Renewal / validation                                                                                                                     |
+| ---------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| PHP session cookie           | Default 3 hours (10,800 s), absolute from issue                 | `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`; ordinary requests reapply parameters without refreshing expiry; confirmed email login renews it |
+| Session authentication token | Nominal 1 day (86,400 s) inactivity; effectively under 25 hours | Hourly validation boundary; activity refreshes DB timestamp after more than 5 minutes                                                    |
+| Remember Me                  | 30 days (2,592,000 s)                                           | Enabled HTTPS email/social login creates it; successful automatic login rotates it and restarts the period                               |
+| Login email token            | 15 minutes from creation                                        | Opening/reloading confirmation never extends expiry                                                                                      |
+| Login-email resend cooldown  | 120 seconds per address                                         | Suppress repeat sends; return the same generic confirmation as accepted requests                                                         |
 
 Core's `SB_SESSION_SET_COOKIE_LIFETIME` defaults to 48 hours and sets
 `session.gc_maxlifetime` to twice that (96 hours). The more specific cookie setting
@@ -154,11 +154,11 @@ flowchart TD
 
 Confirmation works without JavaScript:
 
-| Current identity | Display / choices |
-| --- | --- |
-| Signed out | Target email; **Přihlásit se** / **Zrušit** |
-| Account A, link for B | **Přepnutí účtu**, both emails; **Přepnout na &lt;bob@example.com&gt;** / **Zůstat přihlášen**; use target email, never guess a name |
-| Already target account | Direct safe redirect; no confirmation or token consumption |
+| Current identity       | Display / choices                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Signed out             | Target email; **Přihlásit se** / **Zrušit**                                                                                          |
+| Account A, link for B  | **Přepnutí účtu**, both emails; **Přepnout na &lt;bob@example.com&gt;** / **Zůstat přihlášen**; use target email, never guess a name |
+| Already target account | Direct safe redirect; no confirmation or token consumption                                                                           |
 
 Cancel/Stay signed in changes neither account nor email token and returns to
 `USER_ROUTE` (normally `/user`). Confirming renews the PHP session ID before consumption;
@@ -210,11 +210,11 @@ are required. Turnstile protects email requests, not existing-link confirmation.
 
 #### Direct token APIs
 
-| `IdentityManager` method | Contract |
-| --- | --- |
-| `getIdentityForEmailToken()` | Side-effect-free inspection: `userId`, `email`, `expiresAt` (Unix time), or null |
-| `loginWithEmailToken()` | Consume/login, optionally check expected user ID; owns transaction, never nest in another |
-| `isTokenValid()` | Legacy compatibility: **consumes and logs in**, not inspection |
+| `IdentityManager` method     | Contract                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
+| `getIdentityForEmailToken()` | Side-effect-free inspection: `userId`, `email`, `expiresAt` (Unix time), or null          |
+| `loginWithEmailToken()`      | Consume/login, optionally check expected user ID; owns transaction, never nest in another |
+| `isTokenValid()`             | Legacy compatibility: **consumes and logs in**, not inspection                            |
 
 Direct callers enforce consent, CSRF, and PHP session ID renewal themselves.
 
@@ -234,10 +234,10 @@ the web-accessible `vendor/seablast` tree; host applications own web access rule
 
 ### Social login
 
-| Provider | Configuration / behavior |
-| --- | --- |
+| Provider | Configuration / behavior                                                                             |
+| -------- | ---------------------------------------------------------------------------------------------------- |
 | Facebook | `FACEBOOK_APP_ID` + `FACEBOOK_APP_SECRET`; validate `debug_token` for that app before trusting email |
-| Google | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap |
+| Google   | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap                        |
 
 Disable with `->deactivate(AuthConstant::FLAG_USE_SOCIAL_LOGIN)`.
 Core `send-auth-token.js` (0.2.10+) sends to `/api/social-login` with `facebook` or
@@ -308,12 +308,12 @@ $configuration
     ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES, 'localhost,example.com,www.example.com');
 ```
 
-| Boundary | Contract |
-| --- | --- |
-| Enablement | Both keys nonempty; either missing preserves unprotected behavior |
-| Hostnames | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all |
-| Verification | After email/CSRF validation, before registration/token creation/mail; require boolean success, `login_email` action, allowed hostname; network failures reject |
-| Scope | Email requests only; retain 120-second cooldown. Email-link confirmation, Remember Me, social login, and direct `IdentityManager::login()` are outside this gate |
+| Boundary     | Contract                                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enablement   | Both keys nonempty; either missing preserves unprotected behavior                                                                                                |
+| Hostnames    | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all                                         |
+| Verification | After email/CSRF validation, before registration/token creation/mail; require boolean success, `login_email` action, allowed hostname; network failures reject   |
+| Scope        | Email requests only; retain 120-second cooldown. Email-link confirmation, Remember Me, social login, and direct `IdentityManager::login()` are outside this gate |
 
 Use deployment-specific hosts; production must exclude localhost/127.0.0.1. The public
 site key belongs to the app, not library defaults. Keep secrets out of source control, HTML, and logs.

@@ -10,6 +10,7 @@ this file owns maintenance rules and validation.
 | ------------------------------------------------------------------------------ | --------------------------------------------- |
 | [Seablast\Auth\GroupManager](src/GroupManager.php)                             | Memberships and activation tokens             |
 | [Seablast\Auth\IdentityManager](src/IdentityManager.php)                       | Email/session/Remember Me tokens and identity |
+| [Seablast\Auth\LoginEmailRenderer](src/LoginEmailRenderer.php)                 | Login email plain-text and HTML parts         |
 | [Seablast\Auth\MailOut](src/MailOut.php)                                       | Symfony Mailer using SeablastConfiguration    |
 | [Seablast\Auth\Models\ApiSocialLoginModel](src/Models/ApiSocialLoginModel.php) | `/api/social-login`                           |
 | [Seablast\Auth\TurnstileVerifier](src/TurnstileVerifier.php)                   | Email-request gate                            |
@@ -85,6 +86,7 @@ Use it explicitly through Git Bash only when that broader setup is intended.
 | Membership validity        | `GroupManagerTest.php`                                            |
 | Turnstile gate/templates   | `TurnstileVerifierTest.php`, `TurnstileFormTest.php`              |
 | Social providers           | `SocialLoginGoogleTest.php`, `SocialLoginFacebookTest.php`        |
+| Login email content        | `LoginEmailRendererTest.php`                                      |
 
 For docs-only edits, review the diff and links/anchors, render Mermaid where present,
 and run `git diff --check`. Report actual checks and skipped/blocking validation.

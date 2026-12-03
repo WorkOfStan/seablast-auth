@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### `Added` for new features
 
+- Add `AuthConstant::REPLY_TO_MAIL_ADDRESS` as the default Reply-To of `MailOut::send()`.
+- Add `AuthConstant::BUTTON_EMAIL_LOGIN` and `AuthConstant::BUTTON_EMAIL_REGISTRATION` labels with Czech defaults.
+
 ### `Changed` for changes in existing functionality
+
+- Send login/registration emails as multipart/alternative with an HTML button, and keep the URL on its own line in the plain-text part to improve deliverability.
 
 ### `Deprecated` for soon-to-be removed features
 

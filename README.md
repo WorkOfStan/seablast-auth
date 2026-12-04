@@ -43,10 +43,10 @@ If your code runs outside `SeablastController`, initialize the identity manager 
 
 ### Social login
 
-| Provider | Configuration / behavior                                                                             |
-| -------- | ---------------------------------------------------------------------------------------------------- |
+| Provider | Configuration / behavior                                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Facebook | Set `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Seablast Auth verifies that the Facebook access token is valid for your app before using the email address to sign the user in. |
-| Google   | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap                        |
+| Google   | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap                                                                                                    |
 
 Disable with `->deactivate(AuthConstant::FLAG_USE_SOCIAL_LOGIN)`.
 Core `send-auth-token.js` (0.2.10+) sends to `/api/social-login` with `facebook` or
@@ -96,13 +96,13 @@ Bundled auth routes use Seablast's session. Email/social login stores a fresh to
 `$_SESSION['sbSessionToken']` and only its hash in `session_user`. Confirmed email login
 renews the PHP session ID/cookie before consuming the token; other paths use the existing session.
 
-| Limit                        | Duration                                                        | Renewal / validation                                                                                                                     |
-| ---------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| PHP session cookie           | Default 3 hours (10,800 s), absolute from issue                 | `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`; ordinary requests reapply parameters without refreshing expiry; confirmed email login renews it |
-| Session authentication token | Nominal 1 day (86,400 s) inactivity; effectively under 25 hours | Hourly validation boundary; activity refreshes DB timestamp after more than 5 minutes (The unhashed token exists only in the PHP session, while its hash is stored in `session_user`.)                                                   |
-| Remember Me                  | 30 days (2,592,000 s)                                           | Enabled HTTPS email/social login creates it; successful automatic login rotates it and restarts the period                               |
-| Login email token            | 15 minutes from creation                                        | Opening/reloading confirmation never extends expiry                                                                                      |
-| Login-email resend cooldown  | 120 seconds per address                                         | Suppress repeat sends; return the same generic confirmation as accepted requests                                                         |
+| Limit                        | Duration                                                        | Renewal / validation                                                                                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PHP session cookie           | Default 3 hours (10,800 s), absolute from issue                 | `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`; ordinary requests reapply parameters without refreshing expiry; confirmed email login renews it                                               |
+| Session authentication token | Nominal 1 day (86,400 s) inactivity; effectively under 25 hours | Hourly validation boundary; activity refreshes DB timestamp after more than 5 minutes (The unhashed token exists only in the PHP session, while its hash is stored in `session_user`.) |
+| Remember Me                  | 30 days (2,592,000 s)                                           | Enabled HTTPS email/social login creates it; successful automatic login rotates it and restarts the period                                                                             |
+| Login email token            | 15 minutes from creation                                        | Opening/reloading confirmation never extends expiry                                                                                                                                    |
+| Login-email resend cooldown  | 120 seconds per address                                         | Suppress repeat sends; return the same generic confirmation as accepted requests                                                                                                       |
 
 Core's `SB_SESSION_SET_COOKIE_LIFETIME` defaults to 48 hours and sets
 `session.gc_maxlifetime` to twice that (96 hours). `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`
@@ -172,11 +172,11 @@ flowchart TD
 
 Confirmation works without JavaScript:
 
-| Current identity       | Display / choices                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Signed out             | Target email; **Přihlásit se** / **Zrušit**                                                                                          |
+| Current identity       | Display / choices                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Signed out             | Target email; **Přihlásit se** / **Zrušit**                                                                                    |
 | Account A, link for B  | **Přepnutí účtu**, both emails; **Přepnout na <bob@example.com>** / **Zůstat přihlášen**; use target email, never guess a name |
-| Already target account | Direct safe redirect; no confirmation or token consumption                                                                           |
+| Already target account | Direct safe redirect; no confirmation or token consumption                                                                     |
 
 Cancel/Stay signed in changes neither account nor email token and returns to
 `USER_ROUTE` (normally `/user`). Confirming renews the PHP session ID before consumption;

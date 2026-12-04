@@ -1,8 +1,8 @@
 # Seablast Auth
 
 Seablast Auth adds passwordless email login and role-based authorization to
-[Seablast for PHP](https://github.com/WorkOfStan/seablast) applications. It manages
-sessions, Remember Me cookies, and user groups, with optional Google and Facebook login.
+[Seablast for PHP](https://github.com/WorkOfStan/seablast) applications. Out of the box, it manages
+sessions, Remember Me cookies, and user groups, with optional [Google and Facebook login](#social-login).
 
 Maintainer rules and validation: [AGENTS.md](AGENTS.md).
 
@@ -26,7 +26,11 @@ Seablast uses role-based access control (RBAC). Each user account has exactly on
 
 ## Usage
 
-When just getting the identity of a logged-in user is needed:
+When a request needs a session, `SeablastController` uses the identity manager configured in
+`SeablastConstant::SB_IDENTITY_MANAGER` to check authentication. For a signed-in user, your model
+can read the user ID from `$this->configuration->getInt(SeablastConstant::USER_ID)`.
+
+If your code runs outside `SeablastController`, initialize the identity manager before checking authentication:
 
 ```php
     // Instantiate the IdentityManager class with `\mysqli`
@@ -37,9 +41,22 @@ When just getting the identity of a logged-in user is needed:
     $identity->setCookiePath($this->configuration->getString(SeablastConstant::SB_SESSION_SET_COOKIE_PARAMS_PATH));
 ```
 
+### Social login
+
+| Provider | Configuration / behavior                                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Facebook | Set `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Seablast Auth verifies that the Facebook access token is valid for your app before using the email address to sign the user in. |
+| Google   | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap                                                                                                    |
+
+Disable with `->deactivate(AuthConstant::FLAG_USE_SOCIAL_LOGIN)`.
+Core `send-auth-token.js` (0.2.10+) sends to `/api/social-login` with `facebook` or
+`google`; `window.sendAuthToken(token, apiRoute, errorLogger)` requires core 0.2.13+.
+See [Routing](#routing) to configure the redirect after a successful social login.
+
 ### Database
 
-Add the authentication migration path to the application's Phinx configuration:
+Use [Seablast Dist](https://github.com/WorkOfStan/seablast-dist/blob/main/conf/phinx.dist.php) prepared Phinx configuration or manually
+add the authentication migration path to the application's Phinx configuration:
 
 ```php
     'paths' => [
@@ -79,17 +96,18 @@ Bundled auth routes use Seablast's session. Email/social login stores a fresh to
 `$_SESSION['sbSessionToken']` and only its hash in `session_user`. Confirmed email login
 renews the PHP session ID/cookie before consuming the token; other paths use the existing session.
 
-| Limit                        | Duration                                                        | Renewal / validation                                                                                                                     |
-| ---------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| PHP session cookie           | Default 3 hours (10,800 s), absolute from issue                 | `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`; ordinary requests reapply parameters without refreshing expiry; confirmed email login renews it |
-| Session authentication token | Nominal 1 day (86,400 s) inactivity; effectively under 25 hours | Hourly validation boundary; activity refreshes DB timestamp after more than 5 minutes                                                    |
-| Remember Me                  | 30 days (2,592,000 s)                                           | Enabled HTTPS email/social login creates it; successful automatic login rotates it and restarts the period                               |
-| Login email token            | 15 minutes from creation                                        | Opening/reloading confirmation never extends expiry                                                                                      |
-| Login-email resend cooldown  | 120 seconds per address                                         | Suppress repeat sends; return the same generic confirmation as accepted requests                                                         |
+| Limit                        | Duration                                                        | Renewal / validation                                                                                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PHP session cookie           | Default 3 hours (10,800 s), absolute from issue                 | `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`; ordinary requests reapply parameters without refreshing expiry; confirmed email login renews it                                               |
+| Session authentication token | Nominal 1 day (86,400 s) inactivity; effectively under 25 hours | Hourly validation boundary; activity refreshes DB timestamp after more than 5 minutes (The unhashed token exists only in the PHP session, while its hash is stored in `session_user`.) |
+| Remember Me                  | 30 days (2,592,000 s)                                           | Enabled HTTPS email/social login creates it; successful automatic login rotates it and restarts the period                                                                             |
+| Login email token            | 15 minutes from creation                                        | Opening/reloading confirmation never extends expiry                                                                                                                                    |
+| Login-email resend cooldown  | 120 seconds per address                                         | Suppress repeat sends; return the same generic confirmation as accepted requests                                                                                                       |
 
 Core's `SB_SESSION_SET_COOKIE_LIFETIME` defaults to 48 hours and sets
-`session.gc_maxlifetime` to twice that (96 hours). The more specific cookie setting
-above wins: server session data/DB tokens can outlive the browser cookie.
+`session.gc_maxlifetime` to twice that (96 hours). `SB_SESSION_SET_COOKIE_PARAMS_LIFETIME`
+takes precedence for the browser cookie, so by default the cookie expires after 3 hours
+even though the server may still have the session data.
 Without that cookie, `isAuthenticated()` cannot recover the old session token.
 `UserModel` can recover through valid `sbRememberMe`, create a new session token, and
 redirect to the requested URL; `isAuthenticated()` itself does not. Otherwise log in again.
@@ -154,11 +172,11 @@ flowchart TD
 
 Confirmation works without JavaScript:
 
-| Current identity       | Display / choices                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Signed out             | Target email; **Přihlásit se** / **Zrušit**                                                                                          |
-| Account A, link for B  | **Přepnutí účtu**, both emails; **Přepnout na &lt;bob@example.com&gt;** / **Zůstat přihlášen**; use target email, never guess a name |
-| Already target account | Direct safe redirect; no confirmation or token consumption                                                                           |
+| Current identity       | Display / choices                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Signed out             | Target email; **Přihlásit se** / **Zrušit**                                                                                    |
+| Account A, link for B  | **Přepnutí účtu**, both emails; **Přepnout na <bob@example.com>** / **Zůstat přihlášen**; use target email, never guess a name |
+| Already target account | Direct safe redirect; no confirmation or token consumption                                                                     |
 
 Cancel/Stay signed in changes neither account nor email token and returns to
 `USER_ROUTE` (normally `/user`). Confirming renews the PHP session ID before consumption;
@@ -231,17 +249,6 @@ Bundled `user.latte` uses `inherite.latte`: use the full template, include the c
 or override individual parts. Follow the [confirmation upgrade](#application-template-upgrade).
 Shared browser assets such as `send-auth-token.js` belong in core's `assets/` under
 the web-accessible `vendor/seablast` tree; host applications own web access rules.
-
-### Social login
-
-| Provider | Configuration / behavior                                                                             |
-| -------- | ---------------------------------------------------------------------------------------------------- |
-| Facebook | `FACEBOOK_APP_ID` + `FACEBOOK_APP_SECRET`; validate `debug_token` for that app before trusting email |
-| Google   | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap                        |
-
-Disable with `->deactivate(AuthConstant::FLAG_USE_SOCIAL_LOGIN)`.
-Core `send-auth-token.js` (0.2.10+) sends to `/api/social-login` with `facebook` or
-`google`; `window.sendAuthToken(token, apiRoute, errorLogger)` requires core 0.2.13+.
 
 ### MailOut::send() method is a generic mail sender built on top of Symfony Mailer
 
@@ -322,7 +329,8 @@ link in the UI. Keep this configuration local, never in production.
 
 ## Cloudflare Turnstile
 
-The bundled email login/registration form supports Cloudflare Managed Turnstile.
+To prevent spam caused by misuse of the login and registration functionality,
+the bundled email login/registration form supports Cloudflare Managed Turnstile.
 Import `Seablast\Auth\AuthConstant`; configure the consuming app privately:
 
 ```php

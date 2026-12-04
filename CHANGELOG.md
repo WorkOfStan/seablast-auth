@@ -9,12 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### `Added` for new features
 
-- Add `AuthConstant::REPLY_TO_MAIL_ADDRESS` as the default Reply-To of `MailOut::send()`.
-- Add `AuthConstant::BUTTON_EMAIL_LOGIN` and `AuthConstant::BUTTON_EMAIL_REGISTRATION` labels with Czech defaults.
-
 ### `Changed` for changes in existing functionality
-
-- Send login/registration emails as multipart/alternative with an HTML button, and keep the URL on its own line in the plain-text part to improve deliverability.
 
 ### `Deprecated` for soon-to-be removed features
 
@@ -24,9 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### `Security` in case of vulnerabilities
 
-## [0.2.4] - TBD
+## [0.3.0] - 2026-12-05
 
 feat(user-control.latte)!: Require explicit email-login confirmation
+
+### Added
+
+- Add a session-bound confirmation template and a side-effect-free email-token identity lookup.
+- Add `AuthConstant::REPLY_TO_MAIL_ADDRESS` as the default Reply-To of `MailOut::send()`.
+- Add `AuthConstant::BUTTON_EMAIL_LOGIN` and `AuthConstant::BUTTON_EMAIL_REGISTRATION` labels with Czech defaults.
 
 ### Changed
 
@@ -37,10 +38,8 @@ feat(user-control.latte)!: Require explicit email-login confirmation
 - Condense authentication documentation with contract tables and an email-confirmation flowchart, clarify cookie scope and template upgrades, and organize maintainer validation.
 - Replace the maintainer file tree with linked fully qualified class names and responsibilities.
 - Clarify the README introduction with passwordless email login, role-based authorization, and supporting authentication features.
-
-### Added
-
-- Add a session-bound confirmation template and a side-effect-free email-token identity lookup.
+- Send login/registration emails as multipart/alternative with an HTML button, and keep the URL on its own line in the plain-text part to improve deliverability.
+- Move social login setup to the start of Usage and link to it from the introduction.
 
 ### Fixed
 
@@ -285,7 +284,8 @@ feat: IdentityManager and GroupManager
 
 - PHPUnit tests for invalid emails and SQL injections attempts. Also tested automatically on GitHub.
 
-[Unreleased]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/WorkOfStan/seablast-auth/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.0...v0.2.1

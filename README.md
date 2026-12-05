@@ -175,7 +175,7 @@ Confirmation works without JavaScript:
 | Current identity       | Display / choices                                                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Signed out             | Target email; **Přihlásit se** / **Zrušit**                                                                                    |
-| Account A, link for B  | **Přepnutí účtu**, both emails; **Přepnout na <bob@example.com>** / **Zůstat přihlášen**; use target email, never guess a name |
+| Account A, link for B  | **Přepnutí účtu**, both emails; **Přepnout na <bob@example.com>** / **Zůstat přihlášen jako <alice@example.com>**; use the email for each account, never guess a name |
 | Already target account | Direct safe redirect; no confirmation or token consumption                                                                     |
 
 Cancel/Stay signed in changes neither account nor email token and returns to

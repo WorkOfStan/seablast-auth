@@ -214,6 +214,31 @@ PHP;
         $this->assertFalse($this->user->loginWithEmailToken($login['token']));
     }
 
+    public function testRecentLoginEmailRequests(): void
+    {
+        $email = 'throttle@example.test';
+        $this->assertFalse($this->user->isLoginEmailRecentlyRequested($email));
+        $this->user->login($email);
+        $this->assertTrue($this->user->isNewUser());
+        $this->user->login($email);
+        $this->assertFalse($this->user->isNewUser());
+        $this->assertTrue($this->user->isLoginEmailRecentlyRequested($email));
+        $this->assertFalse($this->user->isLoginEmailRecentlyRequested('other@example.test'));
+        $this->assertTrue($this->mysqli->query(
+            "UPDATE `{$this->tablePrefix}email_token` SET created = NOW() - INTERVAL 10 MINUTE"
+        ));
+        $this->assertFalse($this->user->isLoginEmailRecentlyRequested($email));
+        $this->assertTrue($this->user->isLoginEmailRecentlyRequested($email, 900));
+    }
+
+    public function testRecentLoginEmailRequestsThrowOnDatabaseFailure(): void
+    {
+        $this->user->setTablePrefix($this->tablePrefix . 'missing_');
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('email_token');
+        $this->user->isLoginEmailRecentlyRequested('throttle@example.test');
+    }
+
     public function testSwitchRevokesOnlyBrowserTokensAndChecksExpectedUser(): void
     {
         $original = $this->createLogin();

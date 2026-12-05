@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### `Security` in case of vulnerabilities
 
+## [0.3.1] - TBD
+
+### Changed
+
+- Fetch a single bound column when checking for existing users and recent login email requests. Document the SQL and parameters callers must supply to the existence check.
+
 ## [0.3.0] - 2026-12-05
 
 feat(user-control.latte)!: Require explicit email-login confirmation

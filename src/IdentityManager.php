@@ -81,14 +81,14 @@ class IdentityManager implements IdentityManagerInterface
             [$email]
         );
         // Validate existence of the user or create it
-        // Select email From users and if nothing returned, then INSERT email INTO users
-        // fetchFirstRow returns the first matching user, or null if none exists.
-        $row = $this->fetchFirstRow(
-            "SELECT email FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1",
+        // Check for a matching email before inserting a new user.
+        // rowExists stops after the first match.
+        $exists = $this->rowExists(
+            "SELECT 1 FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1",
             's',
             [$email]
         );
-        if ($row === null) {
+        if (!$exists) {
             $stmt = $this->executeStatement(
                 "INSERT INTO `{$this->tablePrefix}users` (email, created) VALUES (?, CURRENT_TIMESTAMP)",
                 's',
@@ -201,13 +201,11 @@ class IdentityManager implements IdentityManagerInterface
     }
 
     /**
-     * Fetches the first row of a query result.
-     *
-     * TODO add ORDER BY to queries, and as there is a LIMIT 1, replace this method with queryStrict.
+     * Fetches the row from a prepared lookup that returns at most one match.
      *
      * @param string $query SQL query string.
      * @param array<int, int|string|null> $values
-     * @return array<?scalar>|null Associative array of the row or null if no rows.
+     * @return array<string, scalar|null>|null Associative array of the row or null if no rows.
      * @throws DbmsException on database statement error
      */
     private function fetchFirstRow(string $query, string $types, array $values): ?array
@@ -462,13 +460,12 @@ class IdentityManager implements IdentityManagerInterface
     {
         Assert::email($email);
         $seconds = max(1, $seconds);
-        $row = $this->fetchFirstRow(
-            "SELECT id FROM `{$this->tablePrefix}email_token` WHERE email = ?"
+        return $this->rowExists(
+            "SELECT 1 FROM `{$this->tablePrefix}email_token` WHERE email = ?"
             . " AND created > (NOW() - INTERVAL ? SECOND) LIMIT 1",
             'si',
             [$email, $seconds]
         );
-        return $row !== null;
     }
 
     /**
@@ -689,6 +686,35 @@ class IdentityManager implements IdentityManagerInterface
         }
         if ($clearOldRememberMe && $rememberMeToken === null && isset($_COOKIE['sbRememberMe'])) {
             $this->setCookie('', time() - 3600);
+        }
+    }
+
+    /**
+     * Return true if the caller's query finds a row.
+     *
+     * The caller writes the complete SQL, including SELECT 1 and LIMIT 1. This method prepares the SQL
+     * exactly as supplied, binds one result column, and calls fetch() once. It relies on the caller
+     * to include both clauses and does not check for them.
+     *
+     * @param string $query For example, SELECT 1 FROM users WHERE email = ? LIMIT 1.
+     * @param string $types One MySQLi bind_param type per placeholder, in query order.
+     * @param array<int, int|string|null> $values Values for those placeholders, in the same order.
+     */
+    private function rowExists(string $query, string $types, array $values): bool
+    {
+        $stmt = $this->executeStatement($query, $types, $values);
+        try {
+            $match = null;
+            if (!$stmt->bind_result($match)) {
+                throw new DbmsException('Could not bind existence check result.');
+            }
+            $status = $stmt->fetch();
+            if ($status === false) {
+                throw new DbmsException('Could not fetch existence check result.');
+            }
+            return $status === true;
+        } finally {
+            $stmt->close();
         }
     }
 

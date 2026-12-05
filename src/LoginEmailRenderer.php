@@ -82,11 +82,11 @@ class LoginEmailRenderer
         foreach ($parts as $index => $part) {
             if ($index > 0) {
                 $part = ltrim($part, " \t");
-                $result .= $url . (preg_match('/^\R/', $part) === 1 || $part === '' ? '' : PHP_EOL);
+                $result .= $url . (preg_match('/^\R/', $part) === 1 || $part === '' ? '' : "\n");
             }
             if ($index < count($parts) - 1) {
                 $part = rtrim($part, " \t");
-                $part .= ($part === '' || preg_match('/\R$/', $part) === 1) ? '' : PHP_EOL;
+                $part .= ($part === '' || preg_match('/\R$/', $part) === 1) ? '' : "\n";
             }
             $result .= $part;
         }

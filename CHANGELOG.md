@@ -41,9 +41,14 @@ feat(user-control.latte)!: Require explicit email-login confirmation
 - Send login/registration emails as multipart/alternative with an HTML button, and keep the URL on its own line in the plain-text part to improve deliverability.
 - Move social login setup to the start of Usage and link to it from the introduction.
 
+### Removed
+
+- chore: remove blast.sh in favour of blast.php (v0.2.21)
+
 ### Fixed
 
 - Narrow the email-login confirmation ID to a string before passing it to confirmation cleanup methods.
+- Use consistent line breaks when placing the URL on its own line in plain-text login and registration emails.
 
 ### Security
 

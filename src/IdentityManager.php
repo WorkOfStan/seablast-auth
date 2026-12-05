@@ -84,7 +84,9 @@ class IdentityManager implements IdentityManagerInterface
         // Select email From users and if nothing returned, then INSERT email INTO users
         // fetchFirstRow returns the first matching user, or null if none exists.
         $row = $this->fetchFirstRow(
-            "SELECT email FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1", 's', [$email]
+            "SELECT email FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1",
+            's',
+            [$email]
         );
         if ($row === null) {
             $stmt = $this->executeStatement(
@@ -119,7 +121,9 @@ class IdentityManager implements IdentityManagerInterface
     private function deleteSessionToken(string $token): void
     {
         $this->executeWriteQuery(
-            "DELETE FROM `{$this->tablePrefix}session_user` WHERE token = ?", 's', [$this->hashToken($token)]
+            "DELETE FROM `{$this->tablePrefix}session_user` WHERE token = ?",
+            's',
+            [$this->hashToken($token)]
         );
     }
 
@@ -619,7 +623,9 @@ class IdentityManager implements IdentityManagerInterface
     private function populateUserByEmail(string $email): void
     {
         $row = $this->fetchFirstRow(
-            "SELECT id, role_id FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1", 's', [$email]
+            "SELECT id, role_id FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1",
+            's',
+            [$email]
         );
         if (is_null($row)) {
             throw new UserException('An existing user expected.');
@@ -645,7 +651,9 @@ class IdentityManager implements IdentityManagerInterface
     private function populateUserById(int $userId): void
     {
         $row = $this->fetchFirstRow(
-            "SELECT email, role_id FROM `{$this->tablePrefix}users` WHERE id = ? LIMIT 1", 'i', [$userId]
+            "SELECT email, role_id FROM `{$this->tablePrefix}users` WHERE id = ? LIMIT 1",
+            'i',
+            [$userId]
         );
         if (is_null($row)) {
             throw new UserException('An existing user expected.');

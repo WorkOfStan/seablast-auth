@@ -54,6 +54,7 @@ feat(user-control.latte)!: Require explicit email-login confirmation
 
 - Consume email tokens only after CSRF-protected confirmation in the bundled model and serialize consumption in InnoDB.
 - Replace browser authentication tokens transactionally and renew the PHP session ID on confirmed email login.
+- Bind runtime values in identity and group queries using MySQLi prepared statements.
 
 ## [0.2.3] - 2026-09-27
 

@@ -57,7 +57,7 @@ class IdentityManagerTest extends TestCase
     public function testInsertValidEmail(): void
     {
         // Generate a random email address
-        $randomEmail = 'test-user-' . rand(1, 1000) . '@dadastrip.com';
+        $randomEmail = "test'user-" . bin2hex(random_bytes(8)) . '@dadastrip.com';
 
         // All is ok. Send the login email.
         $token = $this->user->login($randomEmail);
@@ -74,6 +74,8 @@ class IdentityManagerTest extends TestCase
 
         // Token should be valid
         $this->assertTrue($this->user->isTokenValid($token), 'Token should be valid');
+
+        $this->assertSame($randomEmail, $this->user->getEmail());
 
         // But only once
         $this->assertFalse($this->user->isTokenValid($token), 'Token should no longer be valid');

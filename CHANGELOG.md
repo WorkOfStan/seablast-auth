@@ -40,6 +40,7 @@ feat(user-control.latte)!: Require explicit email-login confirmation
 - Clarify the README introduction with passwordless email login, role-based authorization, and supporting authentication features.
 - Send login/registration emails as multipart/alternative with an HTML button, and keep the URL on its own line in the plain-text part to improve deliverability.
 - Move social login setup to the start of Usage and link to it from the introduction.
+- Show the current account’s email on the button for staying signed in during account switching.
 
 ### Removed
 
@@ -54,6 +55,7 @@ feat(user-control.latte)!: Require explicit email-login confirmation
 
 - Consume email tokens only after CSRF-protected confirmation in the bundled model and serialize consumption in InnoDB.
 - Replace browser authentication tokens transactionally and renew the PHP session ID on confirmed email login.
+- Bind runtime values in identity and group queries using MySQLi prepared statements.
 
 ## [0.2.3] - 2026-09-27
 

@@ -139,7 +139,8 @@ class EmailLoginConfirmationTest extends TestCase
             $this->assertStringContainsString('method="POST"', $html);
             $this->assertStringContainsString('action="https://example.test/app/user"', $html);
             $this->assertStringContainsString('name="csrfToken"', $html);
-            $this->assertStringContainsString($currentUserId === null ? 'Zrušit' : 'Zůstat přihlášen', $html);
+            $cancelLabel = $currentUserId === null ? 'Zrušit' : 'Zůstat přihlášen jako alice@example.com';
+            $this->assertStringContainsString('value="cancel">' . $cancelLabel . '</button>', $html);
             $this->assertStringContainsString($currentUserId === null ? 'Přihlásit se' : 'Přepnutí účtu', $html);
             $params->configuration = new SeablastConfiguration();
             $params->configuration->flag->activate(AuthConstant::FLAG_USE_SOCIAL_LOGIN);

@@ -22,13 +22,13 @@ use Webmozart\Assert\Assert;
  *
  * Note: Timestamps and Timezones: Ensure that your PHP and MySQL timezones are properly set,
  * as the code uses CURRENT_TIMESTAMP for time-related operations.
- * TODO: move mutable SQL statements to prepared statements.
  * TODO: test intervals and refactor code
  * TODO: PDO as well as MySQLi.
  */
 class IdentityManager implements IdentityManagerInterface
 {
     use \Nette\SmartObject;
+    use PreparedQueries;
 
     private const TOKEN_HASH_ALGORITHM = 'sha256';
 
@@ -70,32 +70,33 @@ class IdentityManager implements IdentityManagerInterface
         // Validate email format. Throwing the generic InvalidArgumentException from Webmozart is acceptable
         // for now; tests can catch it specifically if desired.
         Assert::email($email);
-        $escapedEmail = $this->mysqli->real_escape_string($email);
         // remove never-logged-in users older than 15 minutes (could be triggered by cron instead)
         $this->executeWriteQuery(
             "DELETE u FROM `{$this->tablePrefix}users` AS u WHERE u.last_login IS NULL"
-            . " AND u.email <> '" . $escapedEmail . "'"
+            . " AND u.email <> ?"
             . " AND u.created < (CURRENT_TIMESTAMP - INTERVAL 15 MINUTE)"
             . " AND NOT EXISTS (SELECT 1 FROM `{$this->tablePrefix}session_user` AS su"
-            . " WHERE su.user_id = u.id LIMIT 1);"
+            . " WHERE su.user_id = u.id LIMIT 1);",
+            's',
+            [$email]
         );
         // Validate existence of the user or create it
         // Select email From users and if nothing returned, then INSERT email INTO users
-        $query = "SELECT email FROM `{$this->tablePrefix}users` WHERE email = '" . $escapedEmail
-            . "' LIMIT 1;";
-        $result = $this->mysqli->query($query);
-        if ($result === false) {
-            throw new DbmsException($this->mysqli->errno . ': ' . $this->mysqli->error);
-        }
-        // Ensure static analyzers know we have a mysqli_result here
-        Assert::isInstanceOf($result, \mysqli_result::class);
-        if ($result->num_rows === 0) {
-            $this->executeWriteQuery(
-                "INSERT INTO `{$this->tablePrefix}users` (email, created) VALUES ('" . $escapedEmail
-                . "', CURRENT_TIMESTAMP);"
+        // fetchFirstRow returns the first matching user, or null if none exists.
+        $row = $this->fetchFirstRow(
+            "SELECT email FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1",
+            's',
+            [$email]
+        );
+        if ($row === null) {
+            $stmt = $this->executeStatement(
+                "INSERT INTO `{$this->tablePrefix}users` (email, created) VALUES (?, CURRENT_TIMESTAMP)",
+                's',
+                [$email]
             );
             // Note: If the number is greater than maximal int value, mysqli_insert_id() will return a string.
-            $this->userId = (int) $this->mysqli->insert_id;
+            $this->userId = (int) $stmt->insert_id;
+            $stmt->close();
             $this->isNewUser = true;
         } else {
             $this->isNewUser = false;
@@ -120,8 +121,9 @@ class IdentityManager implements IdentityManagerInterface
     private function deleteSessionToken(string $token): void
     {
         $this->executeWriteQuery(
-            "DELETE FROM `{$this->tablePrefix}session_user` WHERE token = '"
-            . $this->escapeTokenHash($token) . "';"
+            "DELETE FROM `{$this->tablePrefix}session_user` WHERE token = ?",
+            's',
+            [$this->hashToken($token)]
         );
     }
 
@@ -150,35 +152,34 @@ class IdentityManager implements IdentityManagerInterface
             return false;
         }
         // delete the old cookie id from session_user as new one will be set in createSessionId anyway
-        $this->executeWriteQuery("DELETE FROM `{$this->tablePrefix}session_user` WHERE user_id = " . $userId
-            . " AND token = '" . $this->escapeTokenHash($cookie['sbRememberMe']) . "';");
+        $this->executeWriteQuery(
+            "DELETE FROM `{$this->tablePrefix}session_user` WHERE user_id = ? AND token = ?",
+            'is',
+            [$userId, $this->hashToken($cookie['sbRememberMe'])]
+        );
         $this->createSessionId($userId); // incidentally also updates the RM cookie
         return true;
     }
 
-    /**
-     * Returns an escaped hash of a bearer token for database storage or lookup.
-     *
-     * @param string $token
-     * @return string
-     */
-    private function escapeTokenHash(string $token): string
-    {
-        return $this->mysqli->real_escape_string($this->hashToken($token));
-    }
-
-    /**
-     * Executes a write query and throws on database errors.
-     *
-     * @param string $query SQL query string.
-     * @return void
-     * @throws DbmsException on database statement error
-     */
-    private function executeWriteQuery(string $query): void
+    /** Execute a fixed transaction command on the same connection as the prepared statements. */
+    private function executeTransactionCommand(string $query): void
     {
         if ($this->mysqli->query($query) !== true) {
             throw new DbmsException($this->mysqli->errno . ': ' . $this->mysqli->error);
         }
+    }
+
+    /**
+     * Execute a write and capture its affected row count before closing the statement.
+     *
+     * @param array<int, int|string|null> $values
+     */
+    private function executeWriteQuery(string $query, string $types, array $values): int
+    {
+        $stmt = $this->executeStatement($query, $types, $values);
+        $affected = (int) $stmt->affected_rows;
+        $stmt->close();
+        return $affected;
     }
 
     /**
@@ -192,8 +193,10 @@ class IdentityManager implements IdentityManagerInterface
             "SELECT et.id, u.id AS user_id, u.email, u.role_id, UNIX_TIMESTAMP(et.created) + 900 AS expires_at"
             . " FROM `{$this->tablePrefix}email_token` et"
             . " JOIN `{$this->tablePrefix}users` u ON u.email = et.email"
-            . " WHERE et.token = '" . $this->escapeTokenHash($token) . "'"
-            . " AND et.created > (NOW() - INTERVAL 15 MINUTE) LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
+            . " WHERE et.token = ?"
+            . " AND et.created > (NOW() - INTERVAL 15 MINUTE) LIMIT 1" . ($lock ? ' FOR UPDATE' : ''),
+            's',
+            [$this->hashToken($token)]
         );
     }
 
@@ -203,22 +206,13 @@ class IdentityManager implements IdentityManagerInterface
      * TODO add ORDER BY to queries, and as there is a LIMIT 1, replace this method with queryStrict.
      *
      * @param string $query SQL query string.
+     * @param array<int, int|string|null> $values
      * @return array<?scalar>|null Associative array of the row or null if no rows.
      * @throws DbmsException on database statement error
      */
-    private function fetchFirstRow(string $query): ?array
+    private function fetchFirstRow(string $query, string $types, array $values): ?array
     {
-        $result = $this->mysqli->query($query);
-        if ($result === false) {
-            throw new DbmsException($this->mysqli->errno . ': ' . $this->mysqli->error);
-        } elseif (is_bool($result)) {
-            return null;
-        }
-        $output = $result->fetch_assoc();
-        if ($output === false) {
-            throw new DbmsException('fetch_assoc failed for fetchFirstRow');
-        }
-        return $output;
+        return $this->fetchRows($query, $types, $values)[0] ?? null;
     }
 
     /**
@@ -300,15 +294,18 @@ class IdentityManager implements IdentityManagerInterface
      */
     private function getUserForSessionId(string $sessionToken, int $days = 1): ?int
     {
-        $sessionTokenHashEscaped = $this->escapeTokenHash($sessionToken);
+        $sessionTokenHash = $this->hashToken($sessionToken);
         // Calculate $days from now in PHP instead of `NOW() - INTERVAL` in order to cache the SQL responses
         $oneDayTillNow = new DateTime('-' . $days . ' day');
         // Regardless of rounding up, reset minutes (and seconds) to 0
         $oneDayTillNow->setTime((int) $oneDayTillNow->format('H'), 0, 0);
         $pastDate = $oneDayTillNow->format('Y-m-d H:i:s');
         Debugger::barDump($pastDate, 'Past date'); // debug
-        $row = $this->fetchFirstRow("SELECT user_id, updated FROM `{$this->tablePrefix}session_user` WHERE token = '"
-            . $sessionTokenHashEscaped . "' AND updated > '" . $pastDate . "' LIMIT 1;");
+        $row = $this->fetchFirstRow(
+            "SELECT user_id, updated FROM `{$this->tablePrefix}session_user` WHERE token = ? AND updated > ? LIMIT 1",
+            'ss',
+            [$sessionTokenHash, $pastDate]
+        );
         if (is_null($row)) {
             return null;
         }
@@ -323,8 +320,9 @@ class IdentityManager implements IdentityManagerInterface
         $fiveMinutesAgo = date('Y-m-d H:i:s', time() - 300);
         if ((string) $row['updated'] < $fiveMinutesAgo) {
             $this->executeWriteQuery(
-                "UPDATE `{$this->tablePrefix}session_user` SET updated = CURRENT_TIMESTAMP WHERE token = '"
-                . $sessionTokenHashEscaped . "';"
+                "UPDATE `{$this->tablePrefix}session_user` SET updated = CURRENT_TIMESTAMP WHERE token = ?",
+                's',
+                [$sessionTokenHash]
             );
         } else {
             Debugger::barDump('No session update as younger than 5 minutes');
@@ -368,19 +366,22 @@ class IdentityManager implements IdentityManagerInterface
     {
         // Insert a short-lived session token and, when enabled over HTTPS, a long-lived Remember Me token.
         $sessionId = $this->generateToken();
-        $values = [
-            "(" . (int) $userId . ", '" . $this->escapeTokenHash($sessionId) . "', CURRENT_TIMESTAMP)"
-        ];
+        $tuple = '(?, ?, CURRENT_TIMESTAMP)';
+        $tuples = [$tuple];
+        $values = [$userId, $this->hashToken($sessionId)];
         $rememberMeToken = null;
         $shouldCreateRememberMe = $this->rememberMeCookieEnabled && $this->isHttps($_SERVER);
         if ($shouldCreateRememberMe) {
             $rememberMeToken = $this->generateToken();
-            $values[] = "(" . (int) $userId . ", '" . $this->escapeTokenHash($rememberMeToken)
-                . "', CURRENT_TIMESTAMP)";
+            $tuples[] = $tuple;
+            $values[] = $userId;
+            $values[] = $this->hashToken($rememberMeToken);
         }
         $this->executeWriteQuery(
             "INSERT INTO `{$this->tablePrefix}session_user` (user_id, token, updated) VALUES "
-            . implode(', ', $values) . ";"
+            . implode(', ', $tuples),
+            str_repeat('is', count($tuples)),
+            $values
         );
         return ['sessionToken' => $sessionId, 'rememberMeToken' => $rememberMeToken];
     }
@@ -462,9 +463,10 @@ class IdentityManager implements IdentityManagerInterface
         Assert::email($email);
         $seconds = max(1, $seconds);
         $row = $this->fetchFirstRow(
-            "SELECT id FROM `{$this->tablePrefix}email_token` WHERE email = '"
-            . $this->mysqli->real_escape_string($email) . "' AND created > (NOW() - INTERVAL "
-            . (int) $seconds . " SECOND) LIMIT 1;"
+            "SELECT id FROM `{$this->tablePrefix}email_token` WHERE email = ?"
+            . " AND created > (NOW() - INTERVAL ? SECOND) LIMIT 1",
+            'si',
+            [$email, $seconds]
         );
         return $row !== null;
     }
@@ -510,9 +512,11 @@ class IdentityManager implements IdentityManagerInterface
         $this->checkEmailOrCreateUser($email);
         $token = $this->generateToken();
         // Generate and store a token for this email
-        $this->executeWriteQuery("INSERT INTO `{$this->tablePrefix}email_token` (email, token, created) VALUES ('"
-            . $this->mysqli->real_escape_string($email) . "', '" . $this->escapeTokenHash($token)
-            . "', CURRENT_TIMESTAMP);");
+        $this->executeWriteQuery(
+            "INSERT INTO `{$this->tablePrefix}email_token` (email, token, created) VALUES (?, ?, CURRENT_TIMESTAMP)",
+            'ss',
+            [$email, $this->hashToken($token)]
+        );
         return $token;
     }
 
@@ -523,26 +527,28 @@ class IdentityManager implements IdentityManagerInterface
      */
     public function loginWithEmailToken(string $token, ?int $expectedUserId = null): bool
     {
-        $this->executeWriteQuery('START TRANSACTION');
+        $this->executeTransactionCommand('START TRANSACTION');
         try {
             $row = $this->fetchEmailToken($token, true);
             if ($row === null || ($expectedUserId !== null && (int) $row['user_id'] !== $expectedUserId)) {
-                $this->executeWriteQuery('ROLLBACK');
+                $this->executeTransactionCommand('ROLLBACK');
                 return false;
             }
             // Token is one time only, including requests from different PHP sessions.
-            $this->executeWriteQuery(
-                "DELETE FROM `{$this->tablePrefix}email_token` WHERE id = " . (int) $row['id']
-                . " AND created > (NOW() - INTERVAL 15 MINUTE)"
+            $deleted = $this->executeWriteQuery(
+                "DELETE FROM `{$this->tablePrefix}email_token` WHERE id = ? AND created > (NOW() - INTERVAL 15 MINUTE)",
+                'i',
+                [(int) $row['id']]
             );
-            if ($this->mysqli->affected_rows !== 1) {
-                $this->executeWriteQuery('ROLLBACK');
+            if ($deleted !== 1) {
+                $this->executeTransactionCommand('ROLLBACK');
                 return false;
             }
             // Update last_access by recording the successful login in the same transaction.
             $this->executeWriteQuery(
-                "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE id = "
-                . (int) $row['user_id']
+                "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE id = ?",
+                'i',
+                [(int) $row['user_id']]
             );
             $tokens = $this->insertSessionTokens((int) $row['user_id']);
             foreach ([$_SESSION['sbSessionToken'] ?? null, $_COOKIE['sbRememberMe'] ?? null] as $oldToken) {
@@ -550,9 +556,9 @@ class IdentityManager implements IdentityManagerInterface
                     $this->deleteSessionToken($oldToken);
                 }
             }
-            $this->executeWriteQuery('COMMIT');
+            $this->executeTransactionCommand('COMMIT');
         } catch (\Throwable $exception) {
-            $this->executeWriteQuery('ROLLBACK');
+            $this->executeTransactionCommand('ROLLBACK');
             throw $exception;
         }
         $this->email = (string) $row['email'];
@@ -574,8 +580,9 @@ class IdentityManager implements IdentityManagerInterface
     {
         $this->checkEmailOrCreateUser($email);
         $this->executeWriteQuery(
-            "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE email = '"
-            . $this->mysqli->real_escape_string($email) . "';"
+            "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE email = ?",
+            's',
+            [$email]
         );
         $this->populateUserByEmail($email);
     }
@@ -590,7 +597,7 @@ class IdentityManager implements IdentityManagerInterface
     public function logout(): void
     {
         Assert::string($_SESSION['sbSessionToken']);
-        // Delete through the helper so escaping and DB error handling stay consistent.
+        // Delete through the helper so parameter binding and DB error handling stay consistent.
         $this->deleteSessionToken($_SESSION['sbSessionToken']);
         unset($_SESSION['sbSessionToken']);
         // TODO remove csrf tokens from this browser context.
@@ -615,8 +622,11 @@ class IdentityManager implements IdentityManagerInterface
      */
     private function populateUserByEmail(string $email): void
     {
-        $row = $this->fetchFirstRow("SELECT id, role_id FROM `{$this->tablePrefix}users` WHERE email = '"
-            . $this->mysqli->real_escape_string($email) . "' LIMIT 1;");
+        $row = $this->fetchFirstRow(
+            "SELECT id, role_id FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1",
+            's',
+            [$email]
+        );
         if (is_null($row)) {
             throw new UserException('An existing user expected.');
         }
@@ -640,8 +650,11 @@ class IdentityManager implements IdentityManagerInterface
      */
     private function populateUserById(int $userId): void
     {
-        $row = $this->fetchFirstRow("SELECT email, role_id FROM `{$this->tablePrefix}users` WHERE id = "
-            . (int) $userId . " LIMIT 1;");
+        $row = $this->fetchFirstRow(
+            "SELECT email, role_id FROM `{$this->tablePrefix}users` WHERE id = ? LIMIT 1",
+            'i',
+            [$userId]
+        );
         if (is_null($row)) {
             throw new UserException('An existing user expected.');
         }

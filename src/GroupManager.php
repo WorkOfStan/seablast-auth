@@ -19,6 +19,7 @@ use Webmozart\Assert\Assert;
 class GroupManager
 {
     use \Nette\SmartObject;
+    use PreparedQueries;
 
     /** @var \mysqli */
     private $mysqli;
@@ -65,16 +66,13 @@ class GroupManager
         // Check token validity
         // Compare token case-insensitively to avoid issues with letter case.
         // Using LOWER() on both sides is portable across MySQL/MariaDB.
-        $escapedToken = $this->mysqli->real_escape_string($token);
-        $resultToken = $this->mysqli->query('SELECT * FROM `' . $this->tablePrefix
-            . 'group_activation_tokens` WHERE LOWER(token) = LOWER("' . $escapedToken
-            . '") AND valid_from <= NOW() AND valid_to >= NOW() LIMIT 1;');
-        if ($resultToken === false) {
-            throw new DbmsException('Db expected.');
-        }
-        // Ensure static analyzers know we have a mysqli_result here
-        Assert::isInstanceOf($resultToken, \mysqli_result::class);
-        $tokenData = $resultToken->fetch_assoc(); // fetch first row
+        // Read the first matching row through the typed result helper.
+        $tokenData = $this->fetchRows(
+            "SELECT group_id, valid_for_days FROM `{$this->tablePrefix}group_activation_tokens`"
+            . ' WHERE LOWER(token) = LOWER(?) AND valid_from <= NOW() AND valid_to >= NOW() LIMIT 1',
+            's',
+            [$token]
+        )[0] ?? null;
         // Return wrong token status when not found.
         if (!$tokenData) {
             return self::ACTIVATION_WRONG_TOKEN;
@@ -96,13 +94,13 @@ class GroupManager
 
         // Check if already activated and still valid.
         $membershipHourStart = self::roundDownToHour(time());
-        $resultUserGroup = $this->mysqli->query('SELECT * FROM `' . $this->tablePrefix . 'user_group` WHERE user_id = '
-            . (int) $this->userId . ' AND group_id = ' . (int) $tokenData['group_id']
-            . ' AND (valid_to IS NULL OR valid_to > FROM_UNIXTIME(' . $membershipHourStart . ')) LIMIT 1;');
-        if (is_bool($resultUserGroup)) {
-            throw new \Exception('Db expected.');
-        }
-        return ($resultUserGroup->fetch_row()) ? self::ACTIVATION_ALREADY :
+        $memberships = $this->fetchRows(
+            "SELECT 1 FROM `{$this->tablePrefix}user_group` WHERE user_id = ? AND group_id = ?"
+            . ' AND (valid_to IS NULL OR valid_to > FROM_UNIXTIME(?)) LIMIT 1',
+            'iii',
+            [$this->userId, (int) $tokenData['group_id'], $membershipHourStart]
+        );
+        return $memberships ? self::ACTIVATION_ALREADY :
             // Activate
             ($this->addUserToGroup((int) $tokenData['group_id'], $membershipValidTo)
                 ? self::ACTIVATION_NEW : self::ACTIVATION_FAILED);
@@ -119,14 +117,18 @@ class GroupManager
      */
     public function addUserToGroup(int $groupId, ?\DateTimeInterface $validTo = null): bool
     {
-        $validToSql = $validTo === null
-            ? 'NULL'
-            : 'FROM_UNIXTIME(' . $validTo->getTimestamp() . ')';
-        return (bool) $this->mysqli->query(
-            'INSERT INTO `' . $this->tablePrefix
-            . 'user_group` (created, user_id, group_id, valid_to) VALUES (NOW(), '
-            . (int) $this->userId . ', ' . (int) $groupId . ', ' . $validToSql . ');'
+        $stmt = $this->executeStatement(
+            "INSERT INTO `{$this->tablePrefix}user_group` (created, user_id, group_id, valid_to)"
+            . ' VALUES (NOW(), ?, ?, FROM_UNIXTIME(?))',
+            'iii',
+            [$this->userId, $groupId, $validTo === null ? null : $validTo->getTimestamp()],
+            true
         );
+        if ($stmt === false) {
+            return false;
+        }
+        $stmt->close();
+        return true;
     }
 
     /**
@@ -140,18 +142,16 @@ class GroupManager
     public function getGroupsByUserId(): array
     {
         $membershipHourStart = self::roundDownToHour(time());
-        $result = $this->mysqli->query(
+        $rows = $this->fetchRows(
             'SELECT DISTINCT ug.group_id FROM `' . $this->tablePrefix . 'group` g INNER JOIN `'
-            . $this->tablePrefix . 'user_group` ug ON g.id = ug.group_id WHERE ug.user_id = '
-            . (int) $this->userId . ' AND (ug.valid_to IS NULL OR ug.valid_to > FROM_UNIXTIME('
-            . $membershipHourStart . '));'
+            . $this->tablePrefix . 'user_group` ug ON g.id = ug.group_id WHERE ug.user_id = ?'
+            . ' AND (ug.valid_to IS NULL OR ug.valid_to > FROM_UNIXTIME(?))',
+            'ii',
+            [$this->userId, $membershipHourStart]
         ); // TODO maybe just `WHERE user_id` would be sufficient. Or I want group name as well here?
-        if (is_bool($result)) {
-            throw new DbmsException('Db expected.');
-        }
         // Transform to int[]
         $groups = [];
-        foreach ($result->fetch_all(MYSQLI_ASSOC) as $row) {
+        foreach ($rows as $row) {
             Assert::scalar($row['group_id']);
             $groups[] = (int) $row['group_id'];
         }
@@ -168,12 +168,14 @@ class GroupManager
      */
     public function removeUserFromGroup(int $groupId): void
     {
-        Assert::true(
-            $this->mysqli->query(
-                'DELETE FROM `' . $this->tablePrefix . 'user_group` WHERE user_id = '
-                . (int) $this->userId . '  AND group_id = ' . (int) $groupId . ';'
-            )
+        $stmt = $this->executeStatement(
+            "DELETE FROM `{$this->tablePrefix}user_group` WHERE user_id = ? AND group_id = ?",
+            'ii',
+            [$this->userId, $groupId],
+            true
         );
+        Assert::isInstanceOf($stmt, \mysqli_stmt::class);
+        $stmt->close();
     }
 
     /**

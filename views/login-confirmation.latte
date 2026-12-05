@@ -11,5 +11,5 @@
     <input type="hidden" name="csrfToken" value="{$csrfToken}">
     <input type="hidden" name="loginConfirmation" value="{$loginConfirmationId}">
     <button type="submit" name="loginAction" value="confirm">{if $currentEmail !== null}Přepnout na {$targetEmail}{else}Přihlásit se{/if}</button>
-    <button type="submit" name="loginAction" value="cancel">{if $currentEmail !== null}Zůstat přihlášen{else}Zrušit{/if}</button>
+    <button type="submit" name="loginAction" value="cancel">{if $currentEmail !== null}Zůstat přihlášen jako {$currentEmail}{else}Zrušit{/if}</button>
 </form>

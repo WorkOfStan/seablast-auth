@@ -41,6 +41,33 @@ If your code runs outside `SeablastController`, initialize the identity manager 
     $identity->setCookiePath($this->configuration->getString(SeablastConstant::SB_SESSION_SET_COOKIE_PARAMS_PATH));
 ```
 
+### Restrict registration by email domain
+
+To limit who can register, set the allowed domains in the application's `conf/app.conf.local.php`.
+For example, a Pipedrive Reader deployment can add this to its configuration callback:
+
+```php
+$SBConfig->setArrayString(\Seablast\Auth\AuthConstant::REGISTRATION_ALLOWED_EMAIL_DOMAINS, [
+    'company.example',
+    'partner.example',
+]);
+```
+
+Each entry is an exact email domain, matched without regard to case. List any allowed subdomains
+individually. Omit the setting for open registration, or set it to `[]` to close registration.
+
+The bundled email, Google, and Facebook login flows apply the same restriction. Social login uses
+the email returned by the provider after token validation. The restriction applies until the first
+successful sign-in. Accounts that have already signed in can keep signing in, even after their
+domain is removed. An outstanding email link for a pending account requires the domain to be allowed
+when the user confirms the link.
+
+Code that instantiates `IdentityManager` for custom registration can pass the same list to
+`setRegistrationAllowedEmailDomains()`. `login()` and `loginWithTrustedEmail()` throw
+`RegistrationDomainDeniedException` for a denied first login, and `loginWithEmailToken()` returns
+`false` if the pending account's domain is no longer allowed. `loginWithTrustedEmail()` owns the
+InnoDB transaction that records the successful sign-in and creates the session.
+
 ### Social login
 
 | Provider | Configuration / behavior                                                                                                                                                         |

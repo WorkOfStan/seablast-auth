@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Seablast\Auth;
 
 use Seablast\Auth\AuthConstant;
+use Seablast\Auth\Exceptions\RegistrationDomainDeniedException;
 use Seablast\Seablast\SeablastConfiguration;
 use Seablast\Seablast\SeablastConstant;
 use Seablast\Seablast\SeablastModelInterface;
@@ -71,6 +72,11 @@ class UserModel implements SeablastModelInterface
         $this->user->setCookiePath(
             $this->configuration->getString(SeablastConstant::SB_SESSION_SET_COOKIE_PARAMS_PATH)
         );
+        if ($this->configuration->exists(AuthConstant::REGISTRATION_ALLOWED_EMAIL_DOMAINS)) {
+            $this->user->setRegistrationAllowedEmailDomains(
+                $this->configuration->getArrayString(AuthConstant::REGISTRATION_ALLOWED_EMAIL_DOMAINS)
+            );
+        }
         $this->user->setRememberMeCookieEnabled(
             $this->configuration->flag->status(AuthConstant::FLAG_REMEMBER_ME_COOKIE)
         );
@@ -382,19 +388,16 @@ class UserModel implements SeablastModelInterface
                 }
                 // Assertion only for static analysis as it was already checked above with filter_var.
                 Assert::email($email);
-                if ($this->user->isLoginEmailRecentlyRequested($email)) {
-                    return (object) [
-                            'showLogin' => false,
-                            'showLogout' => false,
-                            'message' => 'Na zadaný email vám přijde přihlašovací odkaz. Proklikněte ho.'
-                        . ' Žádná hesla nejsou třeba.',
-                    ];
+                try {
+                    if ($this->user->isLoginEmailRecentlyRequested($email)) {
+                        $this->user->assertRegistrationAllowed($email);
+                    } else {
+                        // All is ok. Send the login email.
+                        $this->sendLoginEmail($email, $this->user->login($email));
+                    }
+                } catch (RegistrationDomainDeniedException $exception) {
+                    return $this->loginError(false, 'Tato e-mailová doména není povolená pro nové účty.');
                 }
-                // All is ok. Send the login email.
-                $this->sendLoginEmail(
-                    $email,
-                    $this->user->login($email)
-                );
                 return (object) [
                         'showLogin' => false,
                         'showLogout' => false,

@@ -4,10 +4,21 @@ declare(strict_types=1);
 
 namespace Seablast\Auth\Tests;
 
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
+use Seablast\Auth\AuthConstant;
 use Seablast\Auth\IdentityManager;
+use Seablast\Auth\Models\ApiSocialLoginModel;
+use Seablast\Auth\UserModel;
+use Seablast\Seablast\SeablastConfiguration;
 use Seablast\Seablast\SeablastConstant;
 use Seablast\Seablast\SeablastSetup;
+use Seablast\Seablast\Superglobals;
+use stdClass;
+use Symfony\Component\Security\Csrf\CsrfTokenManager;
 use Tracy\Debugger;
 use Tracy\ILogger;
 
@@ -25,6 +36,26 @@ class EmailTokenTransactionTest extends TestCase
     private $tablePrefix;
     /** @var IdentityManager */
     private $user;
+
+    /** @param string[]|null $domains */
+    private function createConfiguration(?array $domains): SeablastConfiguration
+    {
+        $configuration = $this->getMockBuilder(SeablastConfiguration::class)
+            ->onlyMethods(['dbmsTablePrefix', 'mysqli'])->getMock();
+        $configuration->method('dbmsTablePrefix')->willReturn($this->tablePrefix);
+        $configuration->method('mysqli')->willReturn($this->mysqli);
+        $configuration->setString(AuthConstant::USER_ROUTE, '/user')
+            ->setString(AuthConstant::TEXT_EMAIL_LOGIN, 'Login: %URL%')
+            ->setString(AuthConstant::TEXT_EMAIL_REGISTRATION, 'Registration: %URL%')
+            ->setString(SeablastConstant::SB_APP_ROOT_ABSOLUTE_URL, 'https://app.example.test')
+            ->setString(SeablastConstant::SB_SESSION_SET_COOKIE_PARAMS_PATH, '/');
+        $configuration->flag->deactivate(AuthConstant::FLAG_REMEMBER_ME_COOKIE)
+            ->deactivate(SeablastConstant::USER_MAIL_ENABLED);
+        if ($domains !== null) {
+            $configuration->setArrayString(AuthConstant::REGISTRATION_ALLOWED_EMAIL_DOMAINS, $domains);
+        }
+        return $configuration;
+    }
 
     /** @return array{email: string, id: int, token: string} */
     private function createLogin(): array
@@ -44,6 +75,44 @@ class EmailTokenTransactionTest extends TestCase
         $row = $result->fetch_assoc();
         $this->assertIsArray($row);
         return $row;
+    }
+
+    private function requestLoginEmail(SeablastConfiguration $configuration, string $email): stdClass
+    {
+        return (new UserModel($configuration, new Superglobals([], [
+            'csrfToken' => (new CsrfTokenManager())->getToken('sb_json')->getValue(),
+            'email' => $email,
+        ], ['REQUEST_METHOD' => 'POST'])))->knowledge();
+    }
+
+    /** @param string[] $domains */
+    private function requestSocialLogin(string $provider, string $email, array $domains): stdClass
+    {
+        $configuration = $this->createConfiguration($domains);
+        $configuration->setString(AuthConstant::FACEBOOK_APP_ID, 'test-app')
+            ->setString(AuthConstant::FACEBOOK_APP_SECRET, 'test-secret')
+            ->setString(AuthConstant::GOOGLE_CLIENT_ID, 'test-client')
+            ->setString(SeablastConstant::JSON_INPUT, (string) json_encode([
+                'authToken' => 'test-token',
+                'csrfToken' => (new CsrfTokenManager())->getToken('sb_json')->getValue(),
+                'provider' => $provider,
+            ]));
+        $responses = $provider === 'google' ? [
+            new Response(200, [], (string) json_encode([
+                'aud' => 'test-client',
+                'email' => $email,
+                'email_verified' => 'true',
+                'exp' => time() + 300,
+                'iss' => 'accounts.google.com',
+            ])),
+        ] : [
+            new Response(200, [], '{"data":{"app_id":"test-app","is_valid":true}}'),
+            new Response(200, [], (string) json_encode(['email' => $email, 'id' => 'test-user'])),
+        ];
+        $client = new Client(['handler' => HandlerStack::create(new MockHandler($responses))]);
+        $superglobals = new Superglobals([], [], ['REQUEST_METHOD' => 'POST']);
+        $model = new ApiSocialLoginModel($configuration, $superglobals, $client);
+        return $model->knowledge();
     }
 
     protected function setUp(): void
@@ -179,6 +248,43 @@ PHP;
         $this->assertTrue($this->user->loginWithEmailToken($target['token'], $target['id']));
     }
 
+    public function testEmailRegistrationUsesConfiguredDomains(): void
+    {
+        $configuration = $this->createConfiguration(['Company.test', 'partner.test']);
+        foreach (['company.test.other.test', 'other-company.test', 'sub.company.test'] as $domain) {
+            $result = $this->requestLoginEmail($configuration, 'new@' . $domain);
+            $this->assertTrue($result->showLogin);
+            $this->assertSame('Tato e-mailová doména není povolená pro nové účty.', $result->message);
+        }
+        foreach (['users', 'email_token'] as $table) {
+            $rows = $this->mysqli->query("SELECT 1 FROM `{$this->tablePrefix}{$table}` LIMIT 1");
+            $this->assertInstanceOf(\mysqli_result::class, $rows);
+            $this->assertSame(0, $rows->num_rows);
+        }
+        $this->assertFalse($this->requestLoginEmail($configuration, 'new@COMPANY.TEST')->showLogin);
+        $this->assertFalse($this->requestLoginEmail($configuration, 'new@partner.test')->showLogin);
+        $this->assertFalse($this->requestLoginEmail($this->createConfiguration(null), 'new@other.test')->showLogin);
+        $this->assertTrue($this->user->isLoginEmailRecentlyRequested('new@other.test'));
+        $this->assertTrue($this->requestLoginEmail($this->createConfiguration([]), 'new@other.test')->showLogin);
+    }
+
+    public function testFailedSocialSessionDoesNotActivatePendingAccount(): void
+    {
+        $this->assertTrue($this->mysqli->query("ALTER TABLE `{$this->tablePrefix}session_user` DROP COLUMN updated"));
+        $logger = Debugger::getLogger();
+        Debugger::setLogger($this->createMock(ILogger::class));
+        try {
+            $email = 'new@company.test';
+            $this->assertSame(500, $this->requestSocialLogin('google', $email, ['company.test'])->httpCode);
+        } finally {
+            Debugger::setLogger($logger);
+        }
+        $row = $this->fetchRow("SELECT last_login FROM `{$this->tablePrefix}users`");
+        $this->assertNull($row['last_login']);
+        $this->assertArrayNotHasKey('sbSessionToken', $_SESSION);
+        $this->assertSame(403, $this->requestSocialLogin('google', $email, [])->httpCode);
+    }
+
     public function testHttpsLoginCreatesNewRememberMeRecordsAfterSwitch(): void
     {
         $original = $this->createLogin();
@@ -214,6 +320,22 @@ PHP;
         $this->assertFalse($this->user->loginWithEmailToken($login['token']));
     }
 
+    public function testPendingEmailRegistrationCannotFinishAfterRemovingDomain(): void
+    {
+        $this->user->setRegistrationAllowedEmailDomains(['example.test']);
+        $pending = $this->createLogin();
+        $activated = $this->createLogin();
+        $this->assertTrue($this->user->loginWithEmailToken($activated['token'], $activated['id']));
+        $nextLoginToken = $this->user->login($activated['email']);
+        $this->user->setRegistrationAllowedEmailDomains([]);
+
+        $this->assertFalse($this->user->loginWithEmailToken($pending['token'], $pending['id']));
+        $this->assertNotNull($this->user->getIdentityForEmailToken($pending['token']));
+        $this->assertSame($activated['id'], $this->user->getUserId());
+        $this->assertTrue($this->user->loginWithEmailToken($nextLoginToken, $activated['id']));
+        $this->assertNotSame('', $this->user->login($activated['email']));
+    }
+
     public function testRecentLoginEmailRequests(): void
     {
         $email = 'throttle@example.test';
@@ -237,6 +359,24 @@ PHP;
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('email_token');
         $this->user->isLoginEmailRecentlyRequested('throttle@example.test');
+    }
+
+    public function testSocialRegistrationUsesProviderEmailDomain(): void
+    {
+        foreach (['google', 'facebook'] as $provider) {
+            $email = $provider . '@company.test';
+            $denied = $this->requestSocialLogin($provider, $email, ['other.test']);
+            $this->assertSame(403, $denied->httpCode);
+            $response = $denied->rest;
+            $this->assertInstanceOf(stdClass::class, $response);
+            $this->assertSame('This email domain is not allowed for new accounts.', $response->message);
+            $this->assertFalse(property_exists($response, 'success'));
+            $this->assertArrayNotHasKey('sbSessionToken', $_SESSION);
+            $this->assertSame(200, $this->requestSocialLogin($provider, $email, ['COMPANY.test'])->httpCode);
+            $this->assertArrayHasKey('sbSessionToken', $_SESSION);
+            $this->assertSame(200, $this->requestSocialLogin($provider, $email, [])->httpCode);
+            $this->user->logout();
+        }
     }
 
     public function testSwitchRevokesOnlyBrowserTokensAndChecksExpectedUser(): void

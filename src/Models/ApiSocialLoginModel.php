@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Seablast\Auth\Models;
 
+use GuzzleHttp\ClientInterface;
 use Seablast\Auth\AuthConstant;
+use Seablast\Auth\Exceptions\RegistrationDomainDeniedException;
 use Seablast\Auth\IdentityManager;
 use Seablast\Seablast\Apis\GenericRestApiJsonModel;
 use Seablast\Seablast\SeablastConfiguration;
@@ -27,6 +29,8 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
 
     /** @var IdentityManager */
     protected $identity;
+    /** @var ClientInterface|null */
+    private $socialClient;
 
     /** @var object|null */
     protected $socialProvider = null;
@@ -34,9 +38,14 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
     /**
      * @param SeablastConfiguration $configuration
      * @param Superglobals $superglobals
+     * @param ClientInterface|null $socialClient Optional HTTP client for provider requests.
      */
-    public function __construct(SeablastConfiguration $configuration, Superglobals $superglobals)
-    {
+    public function __construct(
+        SeablastConfiguration $configuration,
+        Superglobals $superglobals,
+        ?ClientInterface $socialClient = null
+    ) {
+        $this->socialClient = $socialClient;
         parent::__construct($configuration, $superglobals);
     }
 
@@ -75,10 +84,10 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
 
         switch ($provider) {
             case 'google':
-                $this->socialProvider = new SocialLoginGoogle($this->configuration);
+                $this->socialProvider = new SocialLoginGoogle($this->configuration, $this->socialClient);
                 break;
             case 'facebook':
-                $this->socialProvider = new SocialLoginFacebook($this->configuration);
+                $this->socialProvider = new SocialLoginFacebook($this->configuration, $this->socialClient);
                 break;
             default:
                 $this->httpCode = 401;
@@ -108,6 +117,11 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
             $this->identity->setCookiePath(
                 $this->configuration->getString(SeablastConstant::SB_SESSION_SET_COOKIE_PARAMS_PATH)
             );
+            if ($this->configuration->exists(AuthConstant::REGISTRATION_ALLOWED_EMAIL_DOMAINS)) {
+                $this->identity->setRegistrationAllowedEmailDomains(
+                    $this->configuration->getArrayString(AuthConstant::REGISTRATION_ALLOWED_EMAIL_DOMAINS)
+                );
+            }
             $this->identity->setRememberMeCookieEnabled(
                 $this->configuration->flag->status(AuthConstant::FLAG_REMEMBER_ME_COOKIE)
             );
@@ -118,19 +132,22 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
             }
 
             $this->executeBusinessLogic();
-            Assert::propertyExists($result, 'rest');
-            Assert::isInstanceOf($result->rest, \stdClass::class); // and `rest` is an object
-            $result->rest->message = $this->message;
-            $result->httpCode = $this->httpCode;
-            if ($this->httpCode === 200) {
-                $result->rest->success = 'ok';
-            }
+        } catch (RegistrationDomainDeniedException $exception) {
+            $this->httpCode = 403;
+            $this->message = $exception->getMessage();
         } catch (\Exception $e) {
             $this->httpCode = 500;
             $this->message = 'Unexpected server error';
             Debugger::log('ApiSocialLoginModel failed: ' . get_class($e), ILogger::ERROR);
         }
 
+        Assert::propertyExists($result, 'rest');
+        Assert::isInstanceOf($result->rest, \stdClass::class); // and `rest` is an object
+        $result->rest->message = $this->message;
+        $result->httpCode = $this->httpCode;
+        if ($this->httpCode === 200) {
+            $result->rest->success = 'ok';
+        }
         return $result;
     }
 

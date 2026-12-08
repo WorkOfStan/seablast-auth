@@ -6,6 +6,7 @@ namespace Seablast\Auth;
 
 use DateTime;
 use Seablast\Auth\Exceptions\DbmsException;
+use Seablast\Auth\Exceptions\RegistrationDomainDeniedException;
 use Seablast\Auth\Exceptions\UserException;
 use Seablast\Interfaces\IdentityManagerInterface;
 use Tracy\Debugger;
@@ -40,6 +41,8 @@ class IdentityManager implements IdentityManagerInterface
     private $isNewUser = null;
     /** @var \mysqli Database connection. */
     private $mysqli;
+    /** @var string[]|null Exact domains allowed to register, or null for open registration. */
+    private $registrationAllowedEmailDomains = null;
     /** @var bool Flag indicating whether the Remember Me cookie can be created and read. */
     private $rememberMeCookieEnabled = true;
     /** @var int Role ID of the user. */
@@ -60,6 +63,27 @@ class IdentityManager implements IdentityManagerInterface
     }
 
     /**
+     * Checks a validated email before starting a login. Previously activated accounts can sign in.
+     *
+     * @throws RegistrationDomainDeniedException
+     */
+    public function assertRegistrationAllowed(string $email): void
+    {
+        if ($this->isRegistrationDomainAllowed($email)) {
+            return;
+        }
+        // For a domain outside the allowlist, require a previous successful sign-in for this email.
+        // A pending account has a NULL last_login and still needs an allowed domain to register.
+        if (!$this->rowExists(
+            "SELECT 1 FROM `{$this->tablePrefix}users` WHERE email = ? AND last_login IS NOT NULL LIMIT 1",
+            's',
+            [$email]
+        )) {
+            throw new RegistrationDomainDeniedException();
+        }
+    }
+
+    /**
      * If email belongs to an existing user, isNewUser = false; otherwise INSERT new user and isNewUser = true.
      *
      * @param string $email
@@ -70,6 +94,7 @@ class IdentityManager implements IdentityManagerInterface
         // Validate email format. Throwing the generic InvalidArgumentException from Webmozart is acceptable
         // for now; tests can catch it specifically if desired.
         Assert::email($email);
+        $this->assertRegistrationAllowed($email);
         // remove never-logged-in users older than 15 minutes (could be triggered by cron instead)
         $this->executeWriteQuery(
             "DELETE u FROM `{$this->tablePrefix}users` AS u WHERE u.last_login IS NULL"
@@ -190,7 +215,8 @@ class IdentityManager implements IdentityManagerInterface
     private function fetchEmailToken(string $token, bool $lock = false): ?array
     {
         return $this->fetchFirstRow(
-            "SELECT et.id, u.id AS user_id, u.email, u.role_id, UNIX_TIMESTAMP(et.created) + 900 AS expires_at"
+            "SELECT et.id, u.id AS user_id, u.email, u.role_id, u.last_login,"
+            . " UNIX_TIMESTAMP(et.created) + 900 AS expires_at"
             . " FROM `{$this->tablePrefix}email_token` et"
             . " JOIN `{$this->tablePrefix}users` u ON u.email = et.email"
             . " WHERE et.token = ?"
@@ -483,6 +509,28 @@ class IdentityManager implements IdentityManagerInterface
     }
 
     /**
+     * Checks whether the email domain exactly matches an allowed registration domain, ignoring case.
+     * A null allowlist permits registration from any domain.
+     */
+    private function isRegistrationDomainAllowed(string $email): bool
+    {
+        if ($this->registrationAllowedEmailDomains === null) {
+            return true;
+        }
+        $separator = strrpos($email, '@');
+        if ($separator === false) {
+            return false;
+        }
+        $domain = substr($email, $separator + 1);
+        foreach ($this->registrationAllowedEmailDomains as $allowedDomain) {
+            if (strcasecmp($domain, $allowedDomain) === 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Consumes an email token and logs in; retained for backwards compatibility.
      * Use getIdentityForEmailToken() for inspection without side effects.
      *
@@ -527,7 +575,10 @@ class IdentityManager implements IdentityManagerInterface
         $this->executeTransactionCommand('START TRANSACTION');
         try {
             $row = $this->fetchEmailToken($token, true);
-            if ($row === null || ($expectedUserId !== null && (int) $row['user_id'] !== $expectedUserId)) {
+            if (
+                $row === null || ($expectedUserId !== null && (int) $row['user_id'] !== $expectedUserId)
+                || ($row['last_login'] === null && !$this->isRegistrationDomainAllowed((string) $row['email']))
+            ) {
                 $this->executeTransactionCommand('ROLLBACK');
                 return false;
             }
@@ -569,6 +620,7 @@ class IdentityManager implements IdentityManagerInterface
      * Immediate login.
      *
      * If the email is trusted, e.g. the app got it through social login, just log in.
+     * Requires InnoDB tables and owns the transaction that records the login and session.
      *
      * @param string $email
      * @return void
@@ -576,11 +628,6 @@ class IdentityManager implements IdentityManagerInterface
     public function loginWithTrustedEmail(string $email): void
     {
         $this->checkEmailOrCreateUser($email);
-        $this->executeWriteQuery(
-            "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE email = ?",
-            's',
-            [$email]
-        );
         $this->populateUserByEmail($email);
     }
 
@@ -619,18 +666,32 @@ class IdentityManager implements IdentityManagerInterface
      */
     private function populateUserByEmail(string $email): void
     {
-        $row = $this->fetchFirstRow(
-            "SELECT id, role_id FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1",
-            's',
-            [$email]
-        );
-        if (is_null($row)) {
-            throw new UserException('An existing user expected.');
+        $this->executeTransactionCommand('START TRANSACTION');
+        try {
+            $row = $this->fetchFirstRow(
+                "SELECT id, role_id FROM `{$this->tablePrefix}users` WHERE email = ? LIMIT 1 FOR UPDATE",
+                's',
+                [$email]
+            );
+            if ($row === null) {
+                throw new UserException('An existing user expected.');
+            }
+            $userId = (int) $row['id'];
+            $this->executeWriteQuery(
+                "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE id = ?",
+                'i',
+                [$userId]
+            );
+            $tokens = $this->insertSessionTokens($userId);
+            $this->executeTransactionCommand('COMMIT');
+        } catch (\Throwable $exception) {
+            $this->executeTransactionCommand('ROLLBACK');
+            throw $exception;
         }
         $this->email = $email;
         $this->roleId = (int) $row['role_id'];
-        $this->userId = (int) $row['id'];
-        $this->createSessionId($this->userId);
+        $this->userId = $userId;
+        $this->publishSessionTokens($tokens);
         Debugger::barDump(['email' => $this->email, 'roleId' => $this->roleId, 'userId' => $this->userId], 'User');
         //$this->dbms->query("UPDATE `{$this->tablePrefix}users` SET last_access = CURRENT_TIMESTAMP WHERE
         // email = '{$this->email}'");
@@ -761,6 +822,21 @@ class IdentityManager implements IdentityManagerInterface
     {
         $this->cookiePath = $cookiePath;
         Debugger::barDump($this->cookiePath, 'Injected cookie path to IdentityManager');
+    }
+
+    /**
+     * Limit new accounts to these exact domains. An empty list closes registration.
+     *
+     * @param string[] $domains
+     */
+    public function setRegistrationAllowedEmailDomains(array $domains): void
+    {
+        foreach ($domains as $domain) {
+            if (filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+                throw new \InvalidArgumentException('Registration domains must be exact hostnames.');
+            }
+        }
+        $this->registrationAllowedEmailDomains = $domains;
     }
 
     /**

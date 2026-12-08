@@ -21,9 +21,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.1] - TBD
 
+feat: add option to limit new accounts to list of domains
+
+### Added
+
+- Limit new accounts to configured email domains across email, Google, and Facebook login.
+
 ### Changed
 
 - Fetch a single bound column when checking for existing users and recent login email requests. Document the SQL and parameters callers must supply to the existence check.
+
+### Fixed
+
+- Record successful social sign-in only when its session records commit.
 
 ## [0.3.0] - 2026-12-05
 

@@ -12,9 +12,12 @@ Maintainer rules and validation: [AGENTS.md](AGENTS.md).
 composer require seablast/auth
 ```
 
-Seablast 0.2.5+ loads [conf/app.conf.php](conf/app.conf.php) automatically. Configure
-`SeablastConstant::SB_IDENTITY_MANAGER` as `\Seablast\Auth\IdentityManager` for core
-route authorization, add the [migrations](#database), and enable [mail delivery](#mailoutsend-method-is-a-generic-mail-sender-built-on-top-of-symfony-mailer).
+Seablast 0.2.5+ loads Auth's [conf/app.conf.php](conf/app.conf.php) automatically. It sets
+`SeablastConstant::SB_IDENTITY_MANAGER` to `\Seablast\Auth\IdentityManager`. To use another
+`IdentityManagerInterface` implementation, override the setting in your application's `conf/app.conf.php`
+or `conf/app.conf.local.php`, which Seablast loads after Auth's defaults.
+
+Add the [migrations](#database) and enable [mail delivery](#mailoutsend-method-is-a-generic-mail-sender-built-on-top-of-symfony-mailer).
 Custom templates must support [email confirmation](#application-template-upgrade).
 
 Align PHP/MySQL timezones: comparisons combine PHP dates and SQL `CURRENT_TIMESTAMP`.
@@ -26,9 +29,13 @@ Seablast uses role-based access control (RBAC). Each user account has exactly on
 
 ## Usage
 
-When a request needs a session, `SeablastController` uses the identity manager configured in
-`SeablastConstant::SB_IDENTITY_MANAGER` to check authentication. For a signed-in user, your model
-can read the user ID from `$this->configuration->getInt(SeablastConstant::USER_ID)`.
+When a request needs a session, `SeablastController` initializes the configured identity manager with
+the application's MySQLi adapter and checks authentication. This now applies to applications that
+previously left `SB_IDENTITY_MANAGER` unset, including requests to public routes that use the default
+session policy. Routes with a nonempty `roleIds` require an identity manager to enforce role access.
+
+For a signed-in user, your model can read the user ID from
+`$this->configuration->getInt(SeablastConstant::USER_ID)`.
 
 If your code runs outside `SeablastController`, initialize the identity manager before checking authentication:
 
@@ -180,6 +187,19 @@ Social login reloads the page or uses this configured success URL:
 
 The default `/user` UI requires JavaScript globals `API_BASE` and `flags`, e.g.
 `const API_BASE = ''; const flags = [];`. See [social login](#social-login) for its helper contract.
+
+#### Sign in when not authenticated 
+
+If a visitor opens a protected route before signing in, Seablast return **401 Unauthorized** unless the route
+named by `APP_MAPPING_401` is configured. E.g.
+
+```php
+// Use this template when authentication required instead of 401
+->setString(
+  SeablastConstant::APP_MAPPING_401, 
+  $SBConfig->getString(AuthConstant::USER_ROUTE) // '/user'
+)
+```
 
 ### Email login confirmation and account switching
 

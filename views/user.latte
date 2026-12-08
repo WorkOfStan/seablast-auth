@@ -1,8 +1,9 @@
 {layout '../../seablast/views/BlueprintWeb.latte'}
 {block mainblock}
+    {* todo remove this block as nav.latte is already part of layout
     <nav>
         {include 'inherite.latte', latte => 'nav.latte'}
-    </nav>
+    </nav> *}
   {include 'inherite.latte', latte => 'user-control.latte'}
 {/block}
 {block script}

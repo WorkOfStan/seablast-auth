@@ -18,6 +18,7 @@ return static function (SeablastConfiguration $SBConfig): void {
         ->activate(AuthConstant::FLAG_REMEMBER_ME_COOKIE) // TODO check which default makes more sense
     ;
     $SBConfig
+        ->setString(SeablastConstant::SB_IDENTITY_MANAGER, '\Seablast\Auth\IdentityManager')
         ->setString(AuthConstant::BUTTON_EMAIL_LOGIN, 'Přihlásit se')
         ->setString(AuthConstant::BUTTON_EMAIL_REGISTRATION, 'Potvrdit registraci')
         ->setString(AuthConstant::FACEBOOK_API_VERSION, 'v21.0')

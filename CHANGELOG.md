@@ -30,10 +30,12 @@ feat: add option to limit new accounts to list of domains
 ### Changed
 
 - Fetch a single bound column when checking for existing users and recent login email requests. Document the SQL and parameters callers must supply to the existence check.
+- Enable the bundled identity manager by default so Seablast checks authentication on requests that need a session, including public routes with the default session policy.
 
 ### Fixed
 
 - Record successful social sign-in only when its session records commit.
+- Remove double nav.latte in user.latte
 
 ## [0.3.0] - 2026-12-05
 

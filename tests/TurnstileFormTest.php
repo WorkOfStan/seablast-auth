@@ -110,22 +110,31 @@ class TurnstileFormTest extends TestCase
 
     public function testWidgetRenderingNeverExposesSecret(): void
     {
-        foreach ([false, true] as $enabled) {
+        foreach ([[false, null], [false, 'test-nonce'], [true, null], [true, 'test-nonce']] as [$enabled, $nonce]) {
             $configuration = new SeablastConfiguration();
             if ($enabled) {
                 $configuration->setString(AuthConstant::CLOUDFLARE_TURNSTILE_SITE_KEY, 'public-site');
                 $configuration->setString(AuthConstant::CLOUDFLARE_TURNSTILE_SECRET_KEY, 'private-secret-value');
             }
-            $html = (new Engine())->renderToString(__DIR__ . '/../views/login-form.latte', [
+            $parameters = [
                 'configuration' => $configuration,
                 'csrfToken' => 'csrf',
                 'message' => '',
                 'showLogin' => true,
                 'showLogout' => false,
-            ]);
+            ];
+            if ($nonce !== null) {
+                $parameters['cspNonce'] = $nonce;
+            }
+            $html = (new Engine())->renderToString(__DIR__ . '/../views/login-form.latte', $parameters);
             $this->assertSame($enabled, strpos($html, 'data-action="login_email"') !== false);
             $script = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
             $this->assertSame($enabled, strpos($html, $script) !== false);
+            if ($enabled && $nonce !== null) {
+                $this->assertStringContainsString('nonce="' . $nonce . '"', $html);
+            } else {
+                $this->assertStringNotContainsString(' nonce', $html);
+            }
             $this->assertStringNotContainsString('private-secret-value', $html);
         }
     }

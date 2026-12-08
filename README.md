@@ -27,6 +27,33 @@ Pure SQL `INTERVAL` comparisons could avoid that coupling but would prevent cach
 
 Seablast uses role-based access control (RBAC). Each user account has exactly one role. The built-in roles are `admin`, `editor`, and `user`, with `user` as the default. Users may belong to multiple groups, such as those for subscription plans or promotions. Visitors who are not signed in are anonymous and can access only the resources the application makes public.
 
+## Minimal configuration
+
+Configure the application's MySQL connection and run the [Auth migrations](#database).
+For passwordless email login, include these settings in the application's `conf/app.conf.local.php`
+configuration callback. Use a valid sender address accepted by your SMTP server.
+
+```php
+use Seablast\Auth\AuthConstant;
+use Seablast\Seablast\SeablastConfiguration;
+use Seablast\Seablast\SeablastConstant;
+
+return static function (SeablastConfiguration $SBConfig): void {
+    $SBConfig->flag->activate(SeablastConstant::USER_MAIL_ENABLED);
+    $SBConfig
+        // Seablast Auth configuration
+        ->setString(SeablastConstant::FROM_MAIL_ADDRESS, 'no-reply@example.com')
+        ->setString(AuthConstant::SUBJECT_EMAIL_LOGIN, 'Sign in to your account')
+        ->setString(AuthConstant::TEXT_EMAIL_LOGIN, 'Use this link to sign in: %URL%')
+        ->setString(AuthConstant::SUBJECT_EMAIL_REGISTRATION, 'Confirm your registration')
+        ->setString(AuthConstant::TEXT_EMAIL_REGISTRATION, 'Use this link to confirm your registration: %URL%');
+};
+```
+
+Keep `%URL%` in both message bodies so each email includes its sign-in link.
+Seablast sends through `localhost:25` by default. If your SMTP relay uses a different host or port,
+set `SeablastConstant::SB_SMTP_HOST` with `setString()` or `SeablastConstant::SB_SMTP_PORT` with `setInt()` as needed.
+
 ## Usage
 
 When a request needs a session, `SeablastController` initializes the configured identity manager with
@@ -188,7 +215,7 @@ Social login reloads the page or uses this configured success URL:
 The default `/user` UI requires JavaScript globals `API_BASE` and `flags`, e.g.
 `const API_BASE = ''; const flags = [];`. See [social login](#social-login) for its helper contract.
 
-#### Sign in when not authenticated 
+#### Sign in when not authenticated
 
 If a visitor opens a protected route before signing in, Seablast return **401 Unauthorized** unless the route
 named by `APP_MAPPING_401` is configured. E.g.
@@ -196,7 +223,7 @@ named by `APP_MAPPING_401` is configured. E.g.
 ```php
 // Use this template when authentication required instead of 401
 ->setString(
-  SeablastConstant::APP_MAPPING_401, 
+  SeablastConstant::APP_MAPPING_401,
   $SBConfig->getString(AuthConstant::USER_ROUTE) // '/user'
 )
 ```

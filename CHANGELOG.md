@@ -31,11 +31,18 @@ feat: add option to limit new accounts to list of domains
 
 - Fetch a single bound column when checking for existing users and recent login email requests. Document the SQL and parameters callers must supply to the existence check.
 - Enable the bundled identity manager by default so Seablast checks authentication on requests that need a session, including public routes with the default session policy.
+- Document the minimal application configuration for passwordless email login and registration.
+- Update blast.php to the current version.
 
 ### Fixed
 
 - Record successful social sign-in only when its session records commit.
 - Remove double nav.latte in user.latte
+- Keep logout in one language to remove Seablast I18n dependency
+
+### Security
+
+- Add the CSP nonce to the Turnstile script tag when the template receives one.
 
 ## [0.3.0] - 2026-12-05
 

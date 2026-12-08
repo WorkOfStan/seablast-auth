@@ -191,14 +191,20 @@ function blastParseArgs(array $args): array
     return [$command ?? 'assemble', $baseUrl];
 }
 
+/** @param string[] $arguments */
+function blastRun(array $arguments, string $root): void
+{
+    blastRunCommand($arguments, $root, false);
+}
+
 /**
- * Execute an external command with inherited stdin/stdout/stderr.
+ * Execute an external command with inherited stdin/stdout/stderr, forwarding stderr when checking for a retry.
  * Passing an argument array keeps quoting centralized, including on PHP 7.2, 7.3.
  * Do not pass untrusted shell fragments as command arguments.
  *
  * @param string[] $arguments
  */
-function blastRun(array $arguments, string $root): void
+function blastRunCommand(array $arguments, string $root, bool $retryDeleteFailure): void
 {
     $arguments = array_values($arguments);
     if ($arguments === []) {
@@ -219,14 +225,38 @@ function blastRun(array $arguments, string $root): void
         // cmd.exe may strip the first quoted executable unless the whole line is quoted.
         $command = '"' . $command . '"';
     }
-    $descriptors = [0 => STDIN, 1 => STDOUT, 2 => STDERR];
+    $descriptors = [0 => STDIN, 1 => STDOUT, 2 => $retryDeleteFailure ? ['pipe', 'w'] : STDERR];
     $pipes = [];
     $process = proc_open($command, $descriptors, $pipes, $root);
     if (!is_resource($process)) {
         throw new RuntimeException('Could not start command: ' . $arguments[0]);
     }
 
+    $deleteFailed = false;
+    if ($retryDeleteFailure) {
+        $marker = 'Could not delete ';
+        $tail = '';
+        while (!feof($pipes[2])) {
+            $chunk = fread($pipes[2], 8192);
+            if (in_array($chunk, [false, ''], true)) {
+                break;
+            }
+            fwrite(STDERR, $chunk);
+            // Composer can write the diagnostic across two chunks.
+            $text = $tail . $chunk;
+            $deleteFailed = $deleteFailed || strpos($text, $marker) !== false;
+            $tail = substr($text, 1 - strlen($marker));
+        }
+        fclose($pipes[2]);
+    }
+
     $exitCode = proc_close($process);
+    if ($exitCode !== 0 && $deleteFailed) {
+        blastMessage('Composer could not delete a file or directory. Retrying once in 2 seconds.', true);
+        sleep(2);
+        blastRun($arguments, $root);
+        return;
+    }
     if ($exitCode !== 0) {
         throw new RuntimeException('Command failed (exit ' . $exitCode . '): ' . implode(' ', $arguments));
     }
@@ -238,7 +268,9 @@ function blastRun(array $arguments, string $root): void
  */
 function blastComposer(array $config, string $root, array $args): void
 {
-    blastRun(array_merge($config['composer_command'], $args), $root);
+    $retryDeleteFailure = //
+      DIRECTORY_SEPARATOR === '\\' && in_array($args[0] ?? '', ['install', 'update', 'require'], true);
+    blastRunCommand(array_merge($config['composer_command'], $args), $root, $retryDeleteFailure);
 }
 
 /**
@@ -302,7 +334,15 @@ function blastHttpStatus(string $url): ?int
     $context = stream_context_create(['http' => [
         'method' => 'GET', 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 5,
     ]]);
-    $stream = @fopen($url, 'rb', false, $context);
+    // Blast reports an unreachable URL after this probe returns null.
+    set_error_handler(static function (): bool {
+        return true;
+    }, E_WARNING);
+    try {
+        $stream = fopen($url, 'rb', false, $context);
+    } finally {
+        restore_error_handler();
+    }
     if ($stream === false) {
         return null;
     }
@@ -337,7 +377,7 @@ function blastSetupEnvironment(array $config, string $root): bool
     foreach ($config['directories'] as $directory) {
         $absolute = blastPath($root, $directory);
         if (!is_dir($absolute)) {
-            if (!@mkdir($absolute, 0775, true) && !is_dir($absolute)) {
+            if (!mkdir($absolute, 0775, true) && !is_dir($absolute)) {
                 throw new RuntimeException("Cannot create directory: $directory");
             }
             blastMessage("Created missing directory: $directory");
@@ -467,7 +507,7 @@ function blastClean(array $config, string $root): void
     }
     blastMessage('-- Deleting temporary files --');
     foreach ($matches as $file) {
-        if (!@unlink($file)) {
+        if (!unlink($file)) {
             throw new RuntimeException("Could not delete $file");
         }
         blastMessage('Deleted: ' . substr($file, strlen($root) + 1));
@@ -566,18 +606,20 @@ function blastSelfUpdate(array $config, string $root): void
             throw new RuntimeException('Could not stage the Blast update.');
         }
         // Rename is atomic on the same filesystem where supported; copy is a Windows fallback.
-        if (!@rename($stagedPhp, $target) && !@copy($stagedPhp, $target)) {
+        if (!rename($stagedPhp, $target) && !copy($stagedPhp, $target)) {
             throw new RuntimeException('Could not replace blast.php.');
         }
         if (hash_file('sha256', $target) !== hash_file('sha256', $source)) {
-            @copy($backup, $target);
+            copy($backup, $target);
             throw new RuntimeException('Updated file failed integrity verification; attempted restore.');
         }
         blastMessage('Self-update successful. Review the changes before committing; the new code runs next time.');
     } finally {
-        @unlink($staged);
-        @unlink($stagedPhp);
-        @unlink($backup);
+        foreach ([$staged, $stagedPhp, $backup] as $temporaryFile) {
+            if (is_file($temporaryFile)) {
+                unlink($temporaryFile);
+            }
+        }
     }
 }
 

@@ -74,11 +74,13 @@ class IdentityManager implements IdentityManagerInterface
         }
         // For a domain outside the allowlist, require a previous successful sign-in for this email.
         // A pending account has a NULL last_login and still needs an allowed domain to register.
-        if (!$this->rowExists(
-            "SELECT 1 FROM `{$this->tablePrefix}users` WHERE email = ? AND last_login IS NOT NULL LIMIT 1",
-            's',
-            [$email]
-        )) {
+        if (
+            !$this->rowExists(
+                "SELECT 1 FROM `{$this->tablePrefix}users` WHERE email = ? AND last_login IS NOT NULL LIMIT 1",
+                's',
+                [$email]
+            )
+        ) {
             throw new RegistrationDomainDeniedException();
         }
     }

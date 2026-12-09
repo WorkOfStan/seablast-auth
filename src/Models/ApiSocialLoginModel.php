@@ -111,6 +111,8 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
             // Error state means that further processing is not desired
             return $result;
         }
+        Assert::propertyExists($result, 'rest');
+        Assert::isInstanceOf($result->rest, \stdClass::class); // and `rest` is an object
         try {
             $this->identity = new IdentityManager($this->configuration->mysqli());
             $this->identity->setTablePrefix($this->configuration->dbmsTablePrefix());
@@ -133,6 +135,7 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
 
             $this->executeBusinessLogic();
         } catch (RegistrationDomainDeniedException $exception) {
+            $result->rest->code = 'registration_domain_denied';
             $this->httpCode = 403;
             $this->message = $exception->getMessage();
         } catch (\Exception $e) {
@@ -141,8 +144,6 @@ class ApiSocialLoginModel extends GenericRestApiJsonModel
             Debugger::log('ApiSocialLoginModel failed: ' . get_class($e), ILogger::ERROR);
         }
 
-        Assert::propertyExists($result, 'rest');
-        Assert::isInstanceOf($result->rest, \stdClass::class); // and `rest` is an object
         $result->rest->message = $this->message;
         $result->httpCode = $this->httpCode;
         if ($this->httpCode === 200) {

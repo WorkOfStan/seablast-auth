@@ -39,6 +39,7 @@ feat: add option to limit new accounts to list of domains
 - Record successful social sign-in only when its session records commit.
 - Remove double nav.latte in user.latte
 - Keep logout in one language to remove Seablast I18n dependency
+- Show the email registration domain warning after a rejected Google or Facebook sign-in.
 
 ### Security
 

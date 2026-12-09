@@ -396,7 +396,7 @@ class UserModel implements SeablastModelInterface
                         $this->sendLoginEmail($email, $this->user->login($email));
                     }
                 } catch (RegistrationDomainDeniedException $exception) {
-                    return $this->loginError(false, 'Tato e-mailová doména není povolená pro nové účty.');
+                    return $this->loginError(false, RegistrationDomainDeniedException::USER_MESSAGE);
                 }
                 return (object) [
                         'showLogin' => false,

@@ -110,8 +110,10 @@ InnoDB transaction that records the successful sign-in and creates the session.
 | Google   | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap                                                                                                    |
 
 Disable with `->deactivate(AuthConstant::FLAG_USE_SOCIAL_LOGIN)`.
-Core `send-auth-token.js` (0.2.10+) sends to `/api/social-login` with `facebook` or
-`google`; `window.sendAuthToken(token, apiRoute, errorLogger)` requires core 0.2.13+.
+Core 0.2.22+ sends the provider token to `/api/social-login` through `window.sendAuthToken`.
+When a registration domain is denied, the endpoint returns HTTP 403 with JSON code
+`registration_domain_denied`. The bundled form uses the helper's optional `onFailure`
+callback to display the same warning as email registration.
 See [Routing](#routing) to configure the redirect after a successful social login.
 
 ### Database

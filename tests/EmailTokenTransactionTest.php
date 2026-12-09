@@ -370,6 +370,7 @@ PHP;
             $response = $denied->rest;
             $this->assertInstanceOf(stdClass::class, $response);
             $this->assertSame('This email domain is not allowed for new accounts.', $response->message);
+            $this->assertSame('registration_domain_denied', $response->code);
             $this->assertFalse(property_exists($response, 'success'));
             $this->assertArrayNotHasKey('sbSessionToken', $_SESSION);
             $this->assertSame(200, $this->requestSocialLogin($provider, $email, ['COMPANY.test'])->httpCode);

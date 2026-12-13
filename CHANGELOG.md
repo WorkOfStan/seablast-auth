@@ -19,11 +19,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### `Security` in case of vulnerabilities
 
-## [0.3.1] - TBD
+## [0.3.1] - 2026-12-13
+
+feat: add option to limit new accounts to list of domains
+
+### Added
+
+- Limit new accounts to configured email domains across email, Google, and Facebook login.
 
 ### Changed
 
 - Fetch a single bound column when checking for existing users and recent login email requests. Document the SQL and parameters callers must supply to the existence check.
+- Enable the bundled identity manager by default so Seablast checks authentication on requests that need a session, including public routes with the default session policy.
+- Document the minimal application configuration for passwordless email login and registration.
+- Update blast.php to the current version.
+
+### Fixed
+
+- Record successful social sign-in only when its session records commit.
+- Remove double nav.latte in user.latte
+- Keep logout in one language to remove Seablast I18n dependency
+- Show the email registration domain warning after a rejected Google or Facebook sign-in.
+
+### Security
+
+- Add the CSP nonce to the Turnstile script tag when the template receives one.
 
 ## [0.3.0] - 2026-12-05
 
@@ -297,7 +317,8 @@ feat: IdentityManager and GroupManager
 
 - PHPUnit tests for invalid emails and SQL injections attempts. Also tested automatically on GitHub.
 
-[Unreleased]: https://github.com/WorkOfStan/seablast-auth/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/WorkOfStan/seablast-auth/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/WorkOfStan/seablast-auth/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/WorkOfStan/seablast-auth/compare/v0.2.1...v0.2.2

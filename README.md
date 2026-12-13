@@ -12,9 +12,12 @@ Maintainer rules and validation: [AGENTS.md](AGENTS.md).
 composer require seablast/auth
 ```
 
-Seablast 0.2.5+ loads [conf/app.conf.php](conf/app.conf.php) automatically. Configure
-`SeablastConstant::SB_IDENTITY_MANAGER` as `\Seablast\Auth\IdentityManager` for core
-route authorization, add the [migrations](#database), and enable [mail delivery](#mailoutsend-method-is-a-generic-mail-sender-built-on-top-of-symfony-mailer).
+Seablast 0.2.5+ loads Auth's [conf/app.conf.php](conf/app.conf.php) automatically. It sets
+`SeablastConstant::SB_IDENTITY_MANAGER` to `\Seablast\Auth\IdentityManager`. To use another
+`IdentityManagerInterface` implementation, override the setting in your application's `conf/app.conf.php`
+or `conf/app.conf.local.php`, which Seablast loads after Auth's defaults.
+
+Add the [migrations](#database) and enable [mail delivery](#mailoutsend-method-is-a-generic-mail-sender-built-on-top-of-symfony-mailer).
 Custom templates must support [email confirmation](#application-template-upgrade).
 
 Align PHP/MySQL timezones: comparisons combine PHP dates and SQL `CURRENT_TIMESTAMP`.
@@ -24,11 +27,42 @@ Pure SQL `INTERVAL` comparisons could avoid that coupling but would prevent cach
 
 Seablast uses role-based access control (RBAC). Each user account has exactly one role. The built-in roles are `admin`, `editor`, and `user`, with `user` as the default. Users may belong to multiple groups, such as those for subscription plans or promotions. Visitors who are not signed in are anonymous and can access only the resources the application makes public.
 
+## Minimal configuration
+
+Configure the application's MySQL connection and run the [Auth migrations](#database).
+For passwordless email login, include these settings in the application's `conf/app.conf.local.php`
+configuration callback. Use a valid sender address accepted by your SMTP server.
+
+```php
+use Seablast\Auth\AuthConstant;
+use Seablast\Seablast\SeablastConfiguration;
+use Seablast\Seablast\SeablastConstant;
+
+return static function (SeablastConfiguration $SBConfig): void {
+    $SBConfig->flag->activate(SeablastConstant::USER_MAIL_ENABLED);
+    $SBConfig
+        // Seablast Auth configuration
+        ->setString(SeablastConstant::FROM_MAIL_ADDRESS, 'no-reply@example.com')
+        ->setString(AuthConstant::SUBJECT_EMAIL_LOGIN, 'Sign in to your account')
+        ->setString(AuthConstant::TEXT_EMAIL_LOGIN, 'Use this link to sign in: %URL%')
+        ->setString(AuthConstant::SUBJECT_EMAIL_REGISTRATION, 'Confirm your registration')
+        ->setString(AuthConstant::TEXT_EMAIL_REGISTRATION, 'Use this link to confirm your registration: %URL%');
+};
+```
+
+Keep `%URL%` in both message bodies so each email includes its sign-in link.
+Seablast sends through `localhost:25` by default. If your SMTP relay uses a different host or port,
+set `SeablastConstant::SB_SMTP_HOST` with `setString()` or `SeablastConstant::SB_SMTP_PORT` with `setInt()` as needed.
+
 ## Usage
 
-When a request needs a session, `SeablastController` uses the identity manager configured in
-`SeablastConstant::SB_IDENTITY_MANAGER` to check authentication. For a signed-in user, your model
-can read the user ID from `$this->configuration->getInt(SeablastConstant::USER_ID)`.
+When a request needs a session, `SeablastController` initializes the configured identity manager with
+the application's MySQLi adapter and checks authentication. This now applies to applications that
+previously left `SB_IDENTITY_MANAGER` unset, including requests to public routes that use the default
+session policy. Routes with a nonempty `roleIds` require an identity manager to enforce role access.
+
+For a signed-in user, your model can read the user ID from
+`$this->configuration->getInt(SeablastConstant::USER_ID)`.
 
 If your code runs outside `SeablastController`, initialize the identity manager before checking authentication:
 
@@ -41,6 +75,33 @@ If your code runs outside `SeablastController`, initialize the identity manager 
     $identity->setCookiePath($this->configuration->getString(SeablastConstant::SB_SESSION_SET_COOKIE_PARAMS_PATH));
 ```
 
+### Restrict registration by email domain
+
+To limit who can register, set the allowed domains in the application's `conf/app.conf.local.php`.
+For example, a Pipedrive Reader deployment can add this to its configuration callback:
+
+```php
+$SBConfig->setArrayString(\Seablast\Auth\AuthConstant::REGISTRATION_ALLOWED_EMAIL_DOMAINS, [
+    'company.example',
+    'partner.example',
+]);
+```
+
+Each entry is an exact email domain, matched without regard to case. List any allowed subdomains
+individually. Omit the setting for open registration, or set it to `[]` to close registration.
+
+The bundled email, Google, and Facebook login flows apply the same restriction. Social login uses
+the email returned by the provider after token validation. The restriction applies until the first
+successful sign-in. Accounts that have already signed in can keep signing in, even after their
+domain is removed. An outstanding email link for a pending account requires the domain to be allowed
+when the user confirms the link.
+
+Code that instantiates `IdentityManager` for custom registration can pass the same list to
+`setRegistrationAllowedEmailDomains()`. `login()` and `loginWithTrustedEmail()` throw
+`RegistrationDomainDeniedException` for a denied first login, and `loginWithEmailToken()` returns
+`false` if the pending account's domain is no longer allowed. `loginWithTrustedEmail()` owns the
+InnoDB transaction that records the successful sign-in and creates the session.
+
 ### Social login
 
 | Provider | Configuration / behavior                                                                                                                                                         |
@@ -49,8 +110,10 @@ If your code runs outside `SeablastController`, initialize the identity manager 
 | Google   | `GOOGLE_CLIENT_ID`; bundled Google Identity Services integration uses One Tap                                                                                                    |
 
 Disable with `->deactivate(AuthConstant::FLAG_USE_SOCIAL_LOGIN)`.
-Core `send-auth-token.js` (0.2.10+) sends to `/api/social-login` with `facebook` or
-`google`; `window.sendAuthToken(token, apiRoute, errorLogger)` requires core 0.2.13+.
+Core 0.2.22+ sends the provider token to `/api/social-login` through `window.sendAuthToken`.
+When a registration domain is denied, the endpoint returns HTTP 403 with JSON code
+`registration_domain_denied`. The bundled form uses the helper's optional `onFailure`
+callback to display the same warning as email registration.
 See [Routing](#routing) to configure the redirect after a successful social login.
 
 ### Database
@@ -153,6 +216,19 @@ Social login reloads the page or uses this configured success URL:
 
 The default `/user` UI requires JavaScript globals `API_BASE` and `flags`, e.g.
 `const API_BASE = ''; const flags = [];`. See [social login](#social-login) for its helper contract.
+
+#### Sign in when not authenticated
+
+If a visitor opens a protected route before signing in, Seablast return **401 Unauthorized** unless the route
+named by `APP_MAPPING_401` is configured. E.g.
+
+```php
+// Use this template when authentication required instead of 401
+->setString(
+  SeablastConstant::APP_MAPPING_401,
+  $SBConfig->getString(AuthConstant::USER_ROUTE) // '/user'
+)
+```
 
 ### Email login confirmation and account switching
 

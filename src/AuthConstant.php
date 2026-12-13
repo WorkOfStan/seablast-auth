@@ -56,6 +56,8 @@ class AuthConstant
      * @var string Google Client ID
      */
     public const GOOGLE_CLIENT_ID = 'AuthApp:GOOGLE_CLIENT_ID';
+    /** @var string string[] List of exact email domains allowed to register */
+    public const REGISTRATION_ALLOWED_EMAIL_DOMAINS = 'AuthApp:REGISTRATION_ALLOWED_EMAIL_DOMAINS';
     /**
      * @var string string: Default Reply-To address of sent emails (a mailbox that someone reads)
      */

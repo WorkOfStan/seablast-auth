@@ -4,7 +4,8 @@
         && $configuration->exists('AuthApp:CLOUDFLARE_TURNSTILE_SECRET_KEY')
         && trim($configuration->getString('AuthApp:CLOUDFLARE_TURNSTILE_SITE_KEY')) !== ''
         && trim($configuration->getString('AuthApp:CLOUDFLARE_TURNSTILE_SECRET_KEY')) !== ''}
-    <script n:if="$turnstileEnabled" src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <script n:if="$turnstileEnabled" n:attr="nonce: $cspNonce ?? null"
+        src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
     {* Show form with email and CSRF *}
     <form method="POST">
         <input type="email" name="email" placeholder="vas@email.cz" autofocus="true"/>
@@ -15,5 +16,5 @@
     </form>
 </div>
 {* class="g_id_signout" should prevent an automatic One Tap relogin *}
-<p n:if="$showLogout"><a href="{$configuration->getString('SB_APP_ROOT_ABSOLUTE_URL')}{$configuration->getString('AuthApp:USER_ROUTE')}/?logout" class="g_id_signout" rel="nofollow">{="Odhlásit"|translate}{* todo Logout in English *}</a></p>
+<p n:if="$showLogout"><a href="{$configuration->getString('SB_APP_ROOT_ABSOLUTE_URL')}{$configuration->getString('AuthApp:USER_ROUTE')}/?logout" class="g_id_signout" rel="nofollow">Odhlásit{* todo fix: fails without Sb I18n ="Odhlásit"|translate*}{* todo Logout in English *}</a></p>
 <p n:if="$message">{$message}</p>

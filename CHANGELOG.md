@@ -33,6 +33,7 @@ feat: add option to limit new accounts to list of domains
 - Enable the bundled identity manager by default so Seablast checks authentication on requests that need a session, including public routes with the default session policy.
 - Document the minimal application configuration for passwordless email login and registration.
 - Update blast.php to the current version.
+- Document the configuration value type for every public constant in `AuthConstant`.
 
 ### Fixed
 

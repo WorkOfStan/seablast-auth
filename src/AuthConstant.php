@@ -10,80 +10,46 @@ namespace Seablast\Auth;
  */
 class AuthConstant
 {
-    /**
-     * @var string string: Label of the button in the HTML login email
-     */
+    /** @var string string Label of the button in the HTML login email */
     public const BUTTON_EMAIL_LOGIN = 'AuthApp:BUTTON_EMAIL_LOGIN';
-    /**
-     * @var string string: Label of the button in the HTML registration email
-     */
+    /** @var string string Label of the button in the HTML registration email */
     public const BUTTON_EMAIL_REGISTRATION = 'AuthApp:BUTTON_EMAIL_REGISTRATION';
-    /** @var string Comma-separated exact frontend hostnames allowed for this deployment */
+    /** @var string string Comma-separated exact frontend hostnames allowed for this deployment */
     public const CLOUDFLARE_TURNSTILE_HOSTNAMES = 'AuthApp:CLOUDFLARE_TURNSTILE_HOSTNAMES';
-    /** @var string Private Cloudflare Turnstile secret key */
+    /** @var string string Private Cloudflare Turnstile secret key */
     public const CLOUDFLARE_TURNSTILE_SECRET_KEY = 'AuthApp:CLOUDFLARE_TURNSTILE_SECRET_KEY';
-    /** @var string Public Cloudflare Turnstile site key */
+    /** @var string string Public Cloudflare Turnstile site key */
     public const CLOUDFLARE_TURNSTILE_SITE_KEY = 'AuthApp:CLOUDFLARE_TURNSTILE_SITE_KEY';
-    /**
-     * @var string Facebook API version
-     */
+    /** @var string string Facebook API version */
     public const FACEBOOK_API_VERSION = 'AuthApp:FACEBOOK_API_VERSION';
-    /**
-     * @var string Facebook App ID
-     */
+    /** @var string string Facebook App ID */
     public const FACEBOOK_APP_ID = 'AuthApp:FACEBOOK_APP_ID';
-    /**
-     * @var string Facebook App Secret
-     */
+    /** @var string string Facebook App Secret */
     public const FACEBOOK_APP_SECRET = 'AuthApp:FACEBOOK_APP_SECRET';
-    /**
-     * @var string Flag: Create/read Remember me cookie for long term login
-     */
+    /** @var string bool Create/read Remember me cookie for long term login */
     public const FLAG_REMEMBER_ME_COOKIE = 'AuthApp:FLAG_REMEMBER_ME_COOKIE';
-    /**
-     * @var string Flag: Social login custom button instead of native one
-     */
+    /** @var string bool Social login custom button instead of native one */
     public const FLAG_SOCIAL_LOGIN_CUSTOM = 'AuthApp:FLAG_SOCIAL_LOGIN_CUSTOM';
-    /**
-     * @var string Flag: Use or not use a social login
-     */
+    /** @var string bool Use or not use a social login */
     public const FLAG_USE_SOCIAL_LOGIN = 'AuthApp:FLAG_USE_SOCIAL_LOGIN';
-    /**
-     * @var string string: Display name for the default sender email address
-     */
+    /** @var string string Display name for the default sender email address */
     public const FROM_MAIL_NAME = 'AuthApp:SB:FROM_MAIL:NAME';
-    /**
-     * @var string Google Client ID
-     */
+    /** @var string string Google Client ID */
     public const GOOGLE_CLIENT_ID = 'AuthApp:GOOGLE_CLIENT_ID';
     /** @var string string[] List of exact email domains allowed to register */
     public const REGISTRATION_ALLOWED_EMAIL_DOMAINS = 'AuthApp:REGISTRATION_ALLOWED_EMAIL_DOMAINS';
-    /**
-     * @var string string: Default Reply-To address of sent emails (a mailbox that someone reads)
-     */
+    /** @var string string Default Reply-To address of sent emails (a mailbox that someone reads) */
     public const REPLY_TO_MAIL_ADDRESS = 'AuthApp:REPLY_TO_MAIL_ADDRESS';
-    /**
-     * @var string A fully qualified URL for a social login success page (empty string = just reload)
-     */
+    /** @var string string A fully qualified URL for a social login success page (empty string = just reload) */
     public const SOCIAL_LOGIN_SUCCESS_URL = 'AuthApp:SOCIAL_LOGIN_SUCCESS_URL';
-    /**
-     * @var string string: Subject of login email
-     */
+    /** @var string string Subject of login email */
     public const SUBJECT_EMAIL_LOGIN = 'AuthApp:SUBJECT_EMAIL_LOGIN';
-    /**
-     * @var string string: Subject of registration email
-     */
+    /** @var string string Subject of registration email */
     public const SUBJECT_EMAIL_REGISTRATION = 'AuthApp:SUBJECT_EMAIL_REGISTRATION';
-    /**
-     * @var string string: Text of login email (%URL% will be replaced by the login URL)
-     */
+    /** @var string string Text of login email (%URL% will be replaced by the login URL) */
     public const TEXT_EMAIL_LOGIN = 'AuthApp:TEXT_EMAIL_LOGIN';
-    /**
-     * @var string string: Text of registration email (%URL% will be replaced by the activation URL)
-     */
+    /** @var string string Text of registration email (%URL% will be replaced by the activation URL) */
     public const TEXT_EMAIL_REGISTRATION = 'AuthApp:TEXT_EMAIL_REGISTRATION';
-    /**
-     * @var string Route to the page where user can log in/log out
-     */
+    /** @var string string Route to the page where user can log in/log out */
     public const USER_ROUTE = 'AuthApp:USER_ROUTE';
 }

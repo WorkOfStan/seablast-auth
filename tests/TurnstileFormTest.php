@@ -71,11 +71,13 @@ class TurnstileFormTest extends TestCase
         $this->applyDefaults($disabled);
         $disabled->flag->activate(SeablastConstant::USER_MAIL_ENABLED);
         $cases = [new SeablastConfiguration(), $disabled];
-        foreach ([
+        foreach (
+            [
             AuthConstant::CLOUDFLARE_TURNSTILE_SITE_KEY,
             AuthConstant::CLOUDFLARE_TURNSTILE_SECRET_KEY,
             AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES,
-        ] as $key) {
+            ] as $key
+        ) {
             $cases[] = $this->configuration(true)->setString($key, '  ');
             $cases[] = $this->configuration(false)->setString($key, 'only-setting');
         }

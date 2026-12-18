@@ -23,7 +23,7 @@ use Webmozart\Assert\Assert;
  *     a) if token is valid, prepare confirmation without consuming it
  *     b) if token is invalid, show login form
  * B) auto relogin if remember me cookie fits database
- * C) If model is invoked with POST parameters email & valid CSRF token => send email with token
+ * C) When enabled, accept email & valid CSRF token by POST and check configured Turnstile before sending a link.
  *    Registration & re-login may get different wording
  *    The email token is inspected in step A), and consumed only by a CSRF-protected confirmation POST.
  * D) Show login form to be processed in C)
@@ -325,7 +325,7 @@ class UserModel implements SeablastModelInterface
                         $this->user->getEmail() . ', užijte si to.',
             ];
         }
-        if ($this->superglobals->server['REQUEST_METHOD'] === 'GET') {
+        if ($method === 'GET') {
             // auto re-login attempt if Remember me cookie allowed
             if (
                 $this->configuration->flag->status(AuthConstant::FLAG_REMEMBER_ME_COOKIE) &&
@@ -346,14 +346,22 @@ class UserModel implements SeablastModelInterface
                         'httpCode' => 303,
                 ];
             }
+        }
+        $emailLogin = new EmailLoginForm($this->configuration);
+        if ($emailLogin->isMisconfigured()) {
+            Debugger::log('Email login disabled: incomplete Turnstile configuration.', ILogger::WARNING);
+        }
+        if ($method === 'GET') {
             // First visit
             return (object) [
-                    'showLogin' => true,
-                    'showLogout' => false,
-                    'message' => 'Zalogujte se. Na zadaný email vám přijde webová adresa, '
-                        . 'přes kterou se přihlásíte. Žádná hesla nejsou třeba.',
+                'showLogin' => true,
+                'showLogout' => false,
+                'message' => $this->loginMessage($emailLogin),
             ];
-        } elseif ($this->superglobals->server['REQUEST_METHOD'] === 'POST') {
+        } elseif ($method === 'POST') {
+            if (array_key_exists('email', $this->superglobals->post) && !$emailLogin->isAvailable()) {
+                return $this->loginError(false, 'Přihlášení e-mailem momentálně není dostupné.');
+            }
             if ((isset($this->superglobals->post['csrfToken'])) && (isset($this->superglobals->post['email']))) {
                 $email = $this->superglobals->post['email'];
                 // validate email
@@ -376,10 +384,14 @@ class UserModel implements SeablastModelInterface
                 }
                 $verifier = $this->turnstileVerifier ?? new TurnstileVerifier($this->configuration);
                 $turnstileToken = $this->superglobals->post['cf-turnstile-response'] ?? null;
-                if ($verifier->isEnabled() && !is_string($turnstileToken)) {
+                $turnstileEnabled = $verifier->isEnabled();
+                if ($turnstileEnabled && !is_string($turnstileToken)) {
                     Debugger::log('Turnstile verification rejected: missing_or_non_string_token', ILogger::DEBUG);
                 }
-                if ($verifier->isEnabled() && (!is_string($turnstileToken) || !$verifier->verify($turnstileToken))) {
+                if (
+                    (!$turnstileEnabled && $emailLogin->getSiteKey() !== '')
+                    || ($turnstileEnabled && (!is_string($turnstileToken) || !$verifier->verify($turnstileToken)))
+                ) {
                     return (object) [
                         'showLogin' => true,
                         'showLogout' => false,
@@ -417,12 +429,30 @@ class UserModel implements SeablastModelInterface
      */
     private function loginError(bool $authenticated, string $message = ''): stdClass
     {
+        if ($message === '') {
+            $message = 'Přihlašovací odkaz je neplatný nebo vypršel.';
+            if (!$authenticated && (new EmailLoginForm($this->configuration))->isAvailable()) {
+                $message .= ' Vyžádejte si nový odkaz.';
+            }
+        }
         return (object) [
             'showLogin' => !$authenticated,
             'showLogout' => $authenticated,
-            'message' => $message !== '' ? $message
-                : 'Přihlašovací odkaz je neplatný nebo vypršel. Vyžádejte si nový odkaz.',
+            'message' => $message,
         ];
+    }
+
+    private function loginMessage(EmailLoginForm $emailLogin): string
+    {
+        if ($emailLogin->isAvailable()) {
+            return 'Zalogujte se. Na zadaný email vám přijde webová adresa, '
+                . 'přes kterou se přihlásíte. Žádná hesla nejsou třeba.';
+        }
+        $socialLogin = $this->configuration->flag->status(AuthConstant::FLAG_USE_SOCIAL_LOGIN)
+            && ($this->configuration->exists(AuthConstant::GOOGLE_CLIENT_ID)
+                || ($this->configuration->exists(AuthConstant::FACEBOOK_APP_ID)
+                    && $this->configuration->exists(AuthConstant::FACEBOOK_APP_SECRET)));
+        return $socialLogin ? 'Přihlaste se.' : 'Přihlášení momentálně není dostupné.';
     }
 
     /**

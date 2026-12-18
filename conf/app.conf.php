@@ -11,6 +11,8 @@ use Seablast\Seablast\SeablastConstant;
 
 return static function (SeablastConfiguration $SBConfig): void {
     $SBConfig->flag
+        // Enable only with spam protection on public sites. See README "Cloudflare Turnstile" for all three settings.
+        ->deactivate(AuthConstant::FLAG_USE_EMAIL_LOGIN)
         ->activate(AuthConstant::FLAG_USE_SOCIAL_LOGIN) // actual social login requires AuthApp:..social.._ID
         // - AuthApp:GOOGLE_CLIENT_ID
         // - AuthApp:FACEBOOK_APP_ID

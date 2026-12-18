@@ -8,6 +8,7 @@ this file owns maintenance rules and validation.
 
 | Class (linked to source)                                                       | Responsibility                                |
 | ------------------------------------------------------------------------------ | --------------------------------------------- |
+| [Seablast\Auth\EmailLoginForm](src/EmailLoginForm.php)                         | Email form and POST availability              |
 | [Seablast\Auth\GroupManager](src/GroupManager.php)                             | Memberships and activation tokens             |
 | [Seablast\Auth\IdentityManager](src/IdentityManager.php)                       | Email/session/Remember Me tokens and identity |
 | [Seablast\Auth\LoginEmailRenderer](src/LoginEmailRenderer.php)                 | Login email plain-text and HTML parts         |
@@ -67,6 +68,8 @@ Use it explicitly through Git Bash only when that broader setup is intended.
   Keep `random_bytes()` tokens and never log raw login/email/OAuth/session/Remember Me tokens.
 - Preserve HTTPS-only, HttpOnly [Remember Me cookies](README.md#cookies) and
   `AuthConstant::FLAG_REMEMBER_ME_COOKIE` gating in bundled models.
+- Gate new email requests and the form with `EmailLoginForm::isAvailable()`. Keep
+  `FLAG_USE_EMAIL_LOGIN` off by default and reject partial Turnstile configuration.
 - Email GET/HEAD never consumes tokens. Require session-bound CSRF POST confirmation;
   never return raw email tokens in model parameters (framework diagnostics may expose them).
 - Keep token consumption/browser-token replacement in one transaction; publish

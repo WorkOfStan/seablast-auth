@@ -17,7 +17,7 @@ Seablast 0.2.5+ loads Auth's [conf/app.conf.php](conf/app.conf.php) automaticall
 `IdentityManagerInterface` implementation, override the setting in your application's `conf/app.conf.php`
 or `conf/app.conf.local.php`, which Seablast loads after Auth's defaults.
 
-Add the [migrations](#database) and enable [mail delivery](#mailoutsend-method-is-a-generic-mail-sender-built-on-top-of-symfony-mailer).
+Run the [migrations](#database) and configure [email login](#minimal-configuration) or [social login](#social-login).
 Custom templates must support [email confirmation](#application-template-upgrade).
 
 Align PHP/MySQL timezones: comparisons combine PHP dates and SQL `CURRENT_TIMESTAMP`.
@@ -29,9 +29,16 @@ Seablast uses role-based access control (RBAC). Each user account has exactly on
 
 ## Minimal configuration
 
+> [!IMPORTANT]
+> **Email login and registration requests are disabled by default.** When upgrading, activate
+> `AuthConstant::FLAG_USE_EMAIL_LOGIN` even if you already use Turnstile. Without this flag,
+> the bundled form is hidden and `UserModel` rejects direct requests for new links.
+> Previously issued links remain valid until used or expired.
+
 Configure the application's MySQL connection and run the [Auth migrations](#database).
 For passwordless email login, include these settings in the application's `conf/app.conf.local.php`
-configuration callback. Use a valid sender address accepted by your SMTP server.
+configuration callback. Use a valid sender address accepted by your SMTP server. On public sites,
+configure [Cloudflare Turnstile](#cloudflare-turnstile) or equivalent server-side protection to prevent spam.
 
 ```php
 use Seablast\Auth\AuthConstant;
@@ -39,8 +46,14 @@ use Seablast\Seablast\SeablastConfiguration;
 use Seablast\Seablast\SeablastConstant;
 
 return static function (SeablastConfiguration $SBConfig): void {
-    $SBConfig->flag->activate(SeablastConstant::USER_MAIL_ENABLED);
+    $SBConfig->flag
+        ->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN)
+        ->activate(SeablastConstant::USER_MAIL_ENABLED);
     $SBConfig
+        // Protect public forms. Omit all three Turnstile settings for local testing without a challenge.
+        ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_SITE_KEY, 'YOUR_PUBLIC_SITE_KEY')
+        ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_SECRET_KEY, 'YOUR_PRIVATE_SECRET_KEY')
+        ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES, 'example.com,www.example.com')
         // Seablast Auth configuration
         ->setString(SeablastConstant::FROM_MAIL_ADDRESS, 'no-reply@example.com')
         ->setString(AuthConstant::SUBJECT_EMAIL_LOGIN, 'Sign in to your account')
@@ -50,7 +63,8 @@ return static function (SeablastConfiguration $SBConfig): void {
 };
 ```
 
-Keep `%URL%` in both message bodies so each email includes its sign-in link.
+`USER_MAIL_ENABLED` controls delivery separately. Keep `%URL%` in both message bodies
+so each email includes its sign-in link.
 Seablast sends through `localhost:25` by default. If your SMTP relay uses a different host or port,
 set `SeablastConstant::SB_SMTP_HOST` with `setString()` or `SeablastConstant::SB_SMTP_PORT` with `setInt()` as needed.
 
@@ -323,6 +337,9 @@ Direct callers enforce consent, CSRF, and PHP session ID renewal themselves.
 
 Bundled `user.latte` uses `inherite.latte`: use the full template, include the control,
 or override individual parts. Follow the [confirmation upgrade](#application-template-upgrade).
+In a custom template, keep `showLogin` for the overall login area, including social providers.
+Show the email form only when `$showLogin && (new \Seablast\Auth\EmailLoginForm($configuration))->isAvailable()`.
+Keep messages and logout controls outside that condition.
 Shared browser assets such as `send-auth-token.js` belong in core's `assets/` under
 the web-accessible `vendor/seablast` tree; host applications own web access rules.
 
@@ -381,21 +398,28 @@ Raw email tokens are absent from Tracy dumps and unrecoverable from DB hashes.
 For local testing, capture the email with [Mailpit](https://mailpit.axllent.org/):
 default SMTP port `1025`, UI [localhost:8025](http://localhost:8025/).
 
-Enable local email delivery in your application's `conf/app.conf.local.php`:
+For local development without Turnstile, omit all three Turnstile settings.
+Use this example in your application's `conf/app.conf.local.php`.
 
 ```php
 <?php
 
+use Seablast\Auth\AuthConstant;
 use Seablast\Seablast\SeablastConfiguration;
 use Seablast\Seablast\SeablastConstant;
 
 return static function (SeablastConfiguration $SBConfig): void {
     $SBConfig->flag
+        ->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN)
         ->activate(SeablastConstant::ADMIN_MAIL_ENABLED)
         ->activate(SeablastConstant::USER_MAIL_ENABLED);
     $SBConfig
         ->setString(SeablastConstant::FROM_MAIL_ADDRESS, 'no-reply@my-app.local')
         ->setString(SeablastConstant::ADMIN_MAIL_ADDRESS, 'no-reply@my-app.local')
+        ->setString(AuthConstant::SUBJECT_EMAIL_LOGIN, 'Sign in to your account')
+        ->setString(AuthConstant::TEXT_EMAIL_LOGIN, 'Use this link to sign in: %URL%')
+        ->setString(AuthConstant::SUBJECT_EMAIL_REGISTRATION, 'Confirm your registration')
+        ->setString(AuthConstant::TEXT_EMAIL_REGISTRATION, 'Use this link to confirm your registration: %URL%')
         ->setInt(SeablastConstant::SB_SMTP_PORT, 1025);
 };
 ```
@@ -405,20 +429,26 @@ link in the UI. Keep this configuration local, never in production.
 
 ## Cloudflare Turnstile
 
-To prevent spam caused by misuse of the login and registration functionality,
-the bundled email login/registration form supports Cloudflare Managed Turnstile.
-Import `Seablast\Auth\AuthConstant`; configure the consuming app privately:
+> [!WARNING]
+> **Enabling email login with all three Turnstile settings absent or blank allows unprotected requests
+> on any host.** There is no automatic localhost check. Use this only for local development or when
+> your application already protects the POST endpoint against automated submissions.
+
+To enable Cloudflare Managed Turnstile, import `Seablast\Auth\AuthConstant` and add the following
+to the application's private configuration alongside the [mail settings](#minimal-configuration).
 
 ```php
-$configuration
+$SBConfig->flag->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN);
+$SBConfig
     ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_SITE_KEY, 'YOUR_PUBLIC_SITE_KEY')
     ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_SECRET_KEY, 'YOUR_PRIVATE_SECRET_KEY')
-    ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES, 'localhost,example.com,www.example.com');
+    ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES, 'example.com,www.example.com');
 ```
 
 | Boundary     | Contract                                                                                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enablement   | Both keys nonempty; either missing preserves unprotected behavior                                                                                                |
+| Enablement   | With email login enabled, setting any Turnstile value requires both keys and at least one hostname. Whitespace around values is ignored.                          |
+| Incomplete   | Hide the form, reject new link requests and log a Tracy warning without configuration values.                                                                     |
 | Hostnames    | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all                                         |
 | Verification | After email/CSRF validation, before registration/token creation/mail; require boolean success, `login_email` action, allowed hostname; network failures reject   |
 | Scope        | Email requests only; retain 120-second cooldown. Email-link confirmation, Remember Me, social login, and direct `IdentityManager::login()` are outside this gate |
@@ -426,7 +456,7 @@ $configuration
 Use deployment-specific hosts; production must exclude localhost/127.0.0.1. The public
 site key belongs to the app, not library defaults. Keep secrets out of source control, HTML, and logs.
 
-Custom forms must load `https://challenges.cloudflare.com/turnstile/v0/api.js`, include
+When Turnstile is configured, custom forms must load `https://challenges.cloudflare.com/turnstile/v0/api.js`, include
 `<div class="cf-turnstile" data-sitekey="YOUR_PUBLIC_SITE_KEY" data-action="login_email"></div>`
 inside the form and submit `cf-turnstile-response` along with email and CSRF to `UserModel`.
 Custom handlers must apply equivalent verification before their own side effects.

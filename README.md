@@ -447,8 +447,8 @@ $SBConfig
 
 | Boundary     | Contract                                                                                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enablement   | With email login enabled, setting any Turnstile value requires both keys and at least one hostname. Whitespace around values is ignored.                          |
-| Incomplete   | Hide the form, reject new link requests and log a Tracy warning without configuration values.                                                                     |
+| Enablement   | With email login enabled, setting any Turnstile value requires both keys and at least one hostname. Whitespace around values is ignored.                         |
+| Incomplete   | Hide the form, reject new link requests and log a Tracy warning without configuration values.                                                                    |
 | Hostnames    | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all                                         |
 | Verification | After email/CSRF validation, before registration/token creation/mail; require boolean success, `login_email` action, allowed hostname; network failures reject   |
 | Scope        | Email requests only; retain 120-second cooldown. Email-link confirmation, Remember Me, social login, and direct `IdentityManager::login()` are outside this gate |

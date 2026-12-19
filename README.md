@@ -68,6 +68,50 @@ so each email includes its sign-in link.
 Seablast sends through `localhost:25` by default. If your SMTP relay uses a different host or port,
 set `SeablastConstant::SB_SMTP_HOST` with `setString()` or `SeablastConstant::SB_SMTP_PORT` with `setInt()` as needed.
 
+### One-time email codes
+
+When you read mail on a phone but want to sign in on a computer, enter the eight-digit code
+on the computer. The code only works in the browser session that requested it. The link still
+works on another device. Both expire after 15 minutes and share one login. Entering a valid
+code opens the same [confirmation](#email-login-confirmation-and-account-switching) as the link.
+Cancellation leaves both valid. Five wrong attempts disable only the code.
+
+Codes are off by default. Run the [migration](conf/db/migrations/20261219150000_add_email_login_codes.php)
+before enabling them. Keep the email and Turnstile settings above. Generate a dedicated key once
+with `php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`. Add these lines inside the existing
+configuration callback in private, untracked `conf/app.conf.local.php` on every application node.
+
+```php
+\Seablast\Auth\EmailLoginCodeSecret::configure($SBConfig, 'REPLACE_WITH_64_HEX_DIGITS');
+$SBConfig->flag->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN_CODE);
+```
+
+Keep the same key across requests and nodes. Restrict file access and block web access to configuration.
+Use the helper because framework diagnostics can dump configuration values. Disable request-body
+logging and public debug output. The database holds an HMAC-SHA256 digest tied to the request.
+The session keeps up to ten requests per application and a confirmation proof after verification.
+Neither stores the plaintext code. Rotating the key invalidates pending codes and proofs and starts
+new account and IP counters. Application counters and existing links remain valid.
+
+Codes require HTTPS and `FLAG_USE_EMAIL_LOGIN`. Configure `SeablastConstant::SB_TRUSTED_PROXIES`
+only for trusted reverse proxies. On HTTP or with a missing or malformed key, Auth logs a warning
+and sends links only. Incomplete Turnstile settings block both forms. To roll back, disable the
+code flag on all nodes before reverting the migration. Existing links need no conversion.
+
+| Rolling limit        | Account     | Client IP   | Application  |
+| -------------------- | ----------- | ----------- | ------------ |
+| Emails issued        | 3 / 15 min  | 20 / 15 min | 200 / 15 min |
+| Failed code attempts | 15 / 30 min | 50 / 15 min | 500 / 15 min |
+
+The 120-second resend cooldown also applies. Auth sets all six defaults in
+[conf/app.conf.php](conf/app.conf.php). If you construct a standalone configuration, run that
+callback before applying overrides. In your application's `conf/app.conf.local.php`, use a positive integer, e.g.
+`$SBConfig->setInt(AuthConstant::EMAIL_CODE_REQUEST_ACCOUNT_LIMIT, 4);`. Use
+`EMAIL_CODE_REQUEST_` or `EMAIL_CODE_FAILURE_` followed by `ACCOUNT_LIMIT`, `IP_LIMIT` or
+`APP_LIMIT`. Unresolved clients share one IP counter. The application scope covers a shared
+set of auth tables. Suppressed requests show the same prompt. Rate storage errors block the
+operation. Auth removes old events in batches on subsequent operations of the same kind.
+
 ## Usage
 
 When a request needs a session, `SeablastController` initializes the configured identity manager with
@@ -147,10 +191,11 @@ add the authentication migration path to the application's Phinx configuration:
 
 Avoid conflicts with these application-prefixed tables:
 
-| Migration family | Tables                                           |
-| ---------------- | ------------------------------------------------ |
-| User             | `users`, `roles`, `email_token`, `session_user`  |
-| User groups      | `group`, `user_group`, `group_activation_tokens` |
+| Migration family  | Tables                                             |
+| ----------------- | -------------------------------------------------- |
+| User              | `users`, `roles`, `email_token`, `session_user`    |
+| Email code limits | `email_login_rate_limit`, `email_login_rate_event` |
+| User groups       | `group`, `user_group`, `group_activation_tokens`   |
 
 **InnoDB is required** for foreign keys, confirmed login transactions, and row locks.
 Phinx's MySQL adapter defaults to InnoDB when no engine is specified. Before upgrading,
@@ -188,8 +233,8 @@ even though the server may still have the session data.
 Without that cookie, `isAuthenticated()` cannot recover the old session token.
 `UserModel` can recover through valid `sbRememberMe`, create a new session token, and
 redirect to the requested URL; `isAuthenticated()` itself does not. Otherwise log in again.
-The generic resend response conceals internal request state; add per-IP/global limits
-at the app, proxy, or edge because the built-in cooldown is only per address.
+For link-only delivery, add per-IP and global limits at the app, proxy, or edge.
+The bundled [code flow](#one-time-email-codes) adds these limits in the database.
 
 ### Cookies
 
@@ -252,6 +297,7 @@ in as its account. HEAD neither prepares nor confirms login. For a valid GET lin
 ```mermaid
 flowchart TD
     Link["Valid email-link GET"] --> Same{"Already signed in as target?"}
+    Code["Valid code POST in requesting session with CSRF"] --> Same
     Same -->|"Yes"| Return["303 to safe returnUrl; token untouched"]
     Same -->|"No"| Form["303 to session-bound confirmation URL; no email token in URL"]
     Form -->|"Cancel POST with CSRF"| Cancel["Discard this confirmation; 303 to user route"]
@@ -314,7 +360,12 @@ Custom renderers must support `showLoginConfirmation`, `currentEmail`, `targetEm
 `loginConfirmationId`, `loginConfirmationUrl`, and framework-provided `csrfToken`.
 POST `loginConfirmation`, `loginAction` (`confirm`/`cancel`), and `csrfToken` to
 `loginConfirmationUrl`. The ID alone cannot authorize login: matching session and CSRF
-are required. Turnstile protects email requests, not existing-link confirmation.
+are required. Turnstile protects email requests and code entry. Final confirmation uses CSRF.
+
+For codes, include [login-code.latte](views/login-code.latte) whenever `loginCodeRequest` is present,
+even when `showLogin` is false. See [user-control.latte](views/user-control.latte). Custom forms must
+POST `loginCodeRequest`, `loginCode` and `csrfToken` to `loginCodeUrl`. Use a text field with
+`autocomplete="one-time-code"` and preserve leading zeros. Accept `01234567` or `0123 4567`.
 
 #### Direct token APIs
 
@@ -370,12 +421,29 @@ In order to send emails, the `SeablastConstant::USER_MAIL_ENABLED` flag MUST be 
 
 #### Login/registration email content
 
+Keep `%URL%` and optionally place `%CODE%` on its own line in both templates. Auth removes
+that line for link-only delivery. If codes are enabled and the placeholder is absent, Auth
+places the Czech instructions and grouped code immediately after the first `%URL%` in both plain text and HTML.
+
 `UserModel` sends the login/registration email as `multipart/alternative`:
 
 | Part       | Content                                                                                |
 | ---------- | -------------------------------------------------------------------------------------- |
 | Plain text | `TEXT_EMAIL_LOGIN` / `TEXT_EMAIL_REGISTRATION` with `%URL%` moved to its own line      |
 | HTML       | The same text, escaped, with `%URL%` replaced by a button and a fallback link below it |
+
+The HTML email shows the full clickable URL below the button and groups the selectable
+code in a separate block. To customize the button for both login and registration,
+set a contrasting color pair in the application's `conf/app.conf.php`:
+
+```php
+$SBConfig
+    ->setString(AuthConstant::BUTTON_EMAIL_BACKGROUND_COLOR, '#164E63') // blue
+    ->setString(AuthConstant::BUTTON_EMAIL_TEXT_COLOR, '#FFFFFF'); // white
+```
+
+Each color accepts `#RRGGBB`. Missing or invalid values fall back independently to
+`#1a73e8` for the background and `#ffffff` for the text.
 
 Deliverability settings (set them in the application's `conf/app.conf.php`):
 
@@ -445,13 +513,13 @@ $SBConfig
     ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES, 'example.com,www.example.com');
 ```
 
-| Boundary     | Contract                                                                                                                                                         |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enablement   | With email login enabled, setting any Turnstile value requires both keys and at least one hostname. Whitespace around values is ignored.                         |
-| Incomplete   | Hide the form, reject new link requests and log a Tracy warning without configuration values.                                                                    |
-| Hostnames    | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all                                         |
-| Verification | After email/CSRF validation, before registration/token creation/mail; require boolean success, `login_email` action, allowed hostname; network failures reject   |
-| Scope        | Email requests only; retain 120-second cooldown. Email-link confirmation, Remember Me, social login, and direct `IdentityManager::login()` are outside this gate |
+| Boundary     | Contract                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enablement   | With email login enabled, setting any Turnstile value requires both keys and at least one hostname. Whitespace around values is ignored.                                                                |
+| Incomplete   | Hide the form, reject new link requests and log a Tracy warning without configuration values.                                                                                                           |
+| Hostnames    | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all                                                                                |
+| Verification | Require CSRF, boolean success, allowed hostname and the matching action before issuing email or checking a code. Network failures reject.                                                               |
+| Scope        | Use `login_email` for email requests and a fresh `login_code` challenge for each code submission. Confirmation, Remember Me, social login and direct `IdentityManager::login()` stay outside this gate. |
 
 Use deployment-specific hosts; production must exclude localhost/127.0.0.1. The public
 site key belongs to the app, not library defaults. Keep secrets out of source control, HTML, and logs.
@@ -459,6 +527,7 @@ site key belongs to the app, not library defaults. Keep secrets out of source co
 When Turnstile is configured, custom forms must load `https://challenges.cloudflare.com/turnstile/v0/api.js`, include
 `<div class="cf-turnstile" data-sitekey="YOUR_PUBLIC_SITE_KEY" data-action="login_email"></div>`
 inside the form and submit `cf-turnstile-response` along with email and CSRF to `UserModel`.
+Use a separate widget with `data-action="login_code"` inside the code form and load the script once.
 Custom handlers must apply equivalent verification before their own side effects.
 If CSP is enabled, allow `https://challenges.cloudflare.com` in `script-src` and `frame-src`.
 The bundled native form reloads after submission; custom Ajax forms must reset their

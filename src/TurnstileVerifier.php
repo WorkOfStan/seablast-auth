@@ -47,7 +47,7 @@ class TurnstileVerifier
             && $this->configuredString(AuthConstant::CLOUDFLARE_TURNSTILE_SECRET_KEY) !== '';
     }
 
-    public function verify(string $token): bool
+    public function verify(string $token, string $expectedAction = 'login_email'): bool
     {
         if (!$this->isEnabled()) {
             return true;
@@ -97,7 +97,7 @@ class TurnstileVerifier
                 }
                 return $this->deny('success_not_true; error_codes=' . implode(',', array_unique($safeCodes)));
             }
-            if (($result['action'] ?? null) !== 'login_email') {
+            if (($result['action'] ?? null) !== $expectedAction) {
                 return $this->deny('action_mismatch');
             }
             if (!is_string($result['hostname'] ?? null) || !in_array($result['hostname'], $hostnames, true)) {

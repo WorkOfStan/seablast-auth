@@ -14,7 +14,8 @@ this file owns maintenance rules and validation.
 | [Seablast\Auth\LoginEmailRenderer](src/LoginEmailRenderer.php)                 | Login email plain-text and HTML parts         |
 | [Seablast\Auth\MailOut](src/MailOut.php)                                       | Symfony Mailer using SeablastConfiguration    |
 | [Seablast\Auth\Models\ApiSocialLoginModel](src/Models/ApiSocialLoginModel.php) | `/api/social-login`                           |
-| [Seablast\Auth\TurnstileVerifier](src/TurnstileVerifier.php)                   | Email-request gate                            |
+| [Seablast\Auth\EmailCodeRequests](src/EmailCodeRequests.php)                   | Code issuance, rate limits and proof checks   |
+| [Seablast\Auth\TurnstileVerifier](src/TurnstileVerifier.php)                   | Email request and code submission gates       |
 | [Seablast\Auth\UserModel](src/UserModel.php)                                   | `/user` login, confirmation, logout           |
 
 Supporting files: [composer.json](composer.json) defines PHP compatibility and PSR-4;
@@ -72,6 +73,9 @@ Use it explicitly through Git Bash only when that broader setup is intended.
   `FLAG_USE_EMAIL_LOGIN` off by default and reject partial Turnstile configuration.
 - Email GET/HEAD never consumes tokens. Require session-bound CSRF POST confirmation;
   never return raw email tokens in model parameters (framework diagnostics may expose them).
+- Keep [email codes](README.md#one-time-email-codes) bound to the requesting session. Keep keys
+  outside configuration dumps and plaintext codes out of session, database, URLs and logs.
+  Lock the shared email request by primary key for both code and link consumption.
 - Keep token consumption/browser-token replacement in one transaction; publish
   session/cookies only after commit. Preserve session renewal, failure isolation,
   and other-device sessions in the [confirmation contract](README.md#email-login-confirmation-and-account-switching).
@@ -90,6 +94,7 @@ Use it explicitly through Git Bash only when that broader setup is intended.
 | Turnstile gate/templates   | `TurnstileVerifierTest.php`, `TurnstileFormTest.php`              |
 | Social providers           | `SocialLoginGoogleTest.php`, `SocialLoginFacebookTest.php`        |
 | Login email content        | `LoginEmailRendererTest.php`                                      |
+| Email codes and limits     | `EmailLoginCodeTest.php`, `EmailTokenTransactionTest.php`         |
 
 For docs-only edits, review the diff and links/anchors, render Mermaid where present,
 and run `git diff --check`. Report actual checks and skipped/blocking validation.

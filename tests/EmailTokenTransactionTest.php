@@ -8,8 +8,13 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
+use Latte\Engine;
+use Phinx\Db\Adapter\MysqlAdapter;
+use Phinx\Db\Adapter\TablePrefixAdapter;
 use PHPUnit\Framework\TestCase;
 use Seablast\Auth\AuthConstant;
+use Seablast\Auth\EmailLoginCode;
+use Seablast\Auth\EmailLoginCodeSecret;
 use Seablast\Auth\IdentityManager;
 use Seablast\Auth\Models\ApiSocialLoginModel;
 use Seablast\Auth\UserModel;
@@ -24,6 +29,8 @@ use Tracy\ILogger;
 
 class EmailTokenTransactionTest extends TestCase
 {
+    /** @var bool */
+    private $codeTables = false;
     /** @var \mysqli */
     private $mysqli;
     /** @var array<mixed> */
@@ -37,6 +44,67 @@ class EmailTokenTransactionTest extends TestCase
     /** @var IdentityManager */
     private $user;
 
+    private function ageRequests(int $seconds): void
+    {
+        foreach (['email_token', 'email_login_rate_event'] as $table) {
+            $this->assertTrue($this->mysqli->query("UPDATE `{$this->tablePrefix}{$table}`"
+                . " SET created = created - INTERVAL $seconds SECOND"));
+        }
+    }
+
+    private function codeConfiguration(): SeablastConfiguration
+    {
+        $this->codeTables = true;
+        $setup = (new SeablastSetup())->getConfiguration();
+        $setup->setString(SeablastConstant::SB_PHINX_ENVIRONMENT, 'testing');
+        $columns = $this->mysqli->query("SHOW COLUMNS FROM `{$this->tablePrefix}email_token` LIKE 'code_hash'");
+        $this->assertInstanceOf(\mysqli_result::class, $columns);
+        if ($columns->num_rows === 0) {
+            // Exercise the real upgrade on the isolated pre-migration copy in older testing databases.
+            require_once __DIR__ . '/../conf/db/migrations/20261219150000_add_email_login_codes.php';
+            $adapter = new MysqlAdapter([
+                'name' => $this->fetchRow('SELECT DATABASE() AS db')['db'],
+                'table_prefix' => $this->tablePrefix,
+            ]);
+            $adapter->setSchemaTableName($this->tablePrefix . 'phinxlog');
+            $adapter->setConnection($setup->pdo());
+            $migration = new \AddEmailLoginCodes('testing', 20261219150000);
+            $migration->setAdapter(new TablePrefixAdapter($adapter));
+            $migration->change();
+        } else {
+            foreach (['email_login_rate_limit', 'email_login_rate_event'] as $name) {
+                $this->assertTrue($this->mysqli->query("CREATE TABLE `{$this->tablePrefix}{$name}` LIKE `"
+                    . $setup->dbmsTablePrefix() . $name . '`'));
+            }
+        }
+        $config = $this->createConfiguration(null);
+        $config->flag->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN)->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN_CODE);
+        EmailLoginCodeSecret::configure($config, str_repeat('ac', 32));
+        return $config;
+    }
+
+    /**
+     * @param mixed[] $post
+     * @param mixed[] $get
+     */
+    private function codeRequest(SeablastConfiguration $config, array $post, array $get = []): stdClass
+    {
+        $server = ['REQUEST_METHOD' => $post === [] ? 'GET' : 'POST'] + $this->codeServer();
+        return (new UserModel($config, new Superglobals($get, $post, $server)))->knowledge();
+    }
+
+    /** @return array<string, string> */
+    private function codeServer(): array
+    {
+        return [
+            'HTTP_HOST' => 'app.example.test',
+            'HTTPS' => 'on',
+            'REMOTE_ADDR' => '192.0.2.1',
+            'REQUEST_METHOD' => 'POST',
+            'REQUEST_URI' => '/private?item=2',
+        ];
+    }
+
     /** @param string[]|null $domains */
     private function createConfiguration(?array $domains): SeablastConfiguration
     {
@@ -44,6 +112,9 @@ class EmailTokenTransactionTest extends TestCase
             ->onlyMethods(['dbmsTablePrefix', 'mysqli'])->getMock();
         $configuration->method('dbmsTablePrefix')->willReturn($this->tablePrefix);
         $configuration->method('mysqli')->willReturn($this->mysqli);
+        $configure = require __DIR__ . '/../conf/app.conf.php';
+        $this->assertIsCallable($configure);
+        $configure($configuration);
         $configuration->setString(AuthConstant::USER_ROUTE, '/user')
             ->setString(AuthConstant::TEXT_EMAIL_LOGIN, 'Login: %URL%')
             ->setString(AuthConstant::TEXT_EMAIL_REGISTRATION, 'Registration: %URL%')
@@ -116,6 +187,85 @@ class EmailTokenTransactionTest extends TestCase
         return $model->knowledge();
     }
 
+    /**
+     * @param array<int, array<string, int|string>> $jobs
+     * @return string[]
+     */
+    private function runConcurrentRequests(array $jobs): array
+    {
+        if (!function_exists('proc_open')) {
+            $this->markTestSkipped('Concurrent login test requires proc_open.');
+        }
+        $program = <<<'PHP'
+require 'vendor/autoload.php';
+define('APP_DIR', getcwd());
+$configuration = (new \Seablast\Seablast\SeablastSetup())->getConfiguration();
+$configuration->setString(\Seablast\Seablast\SeablastConstant::SB_PHINX_ENVIRONMENT, 'testing');
+$user = new \Seablast\Auth\IdentityManager($configuration->mysqli());
+$request = json_decode(stream_get_contents(STDIN), true);
+if (is_array($request) === false || is_string($request['prefix']) === false) { exit(2); }
+$user->setTablePrefix($request['prefix']);
+$user->setRememberMeCookieEnabled(false);
+if (isset($request['token'])) {
+    echo $user->loginWithEmailToken($request['token']) ? 'accepted' : 'rejected';
+    exit;
+}
+$cfg = new \Seablast\Seablast\SeablastConfiguration();
+(require 'conf/app.conf.php')($cfg);
+$cfg->flag->activate(\Seablast\Auth\AuthConstant::FLAG_USE_EMAIL_LOGIN)
+    ->activate(\Seablast\Auth\AuthConstant::FLAG_USE_EMAIL_LOGIN_CODE);
+\Seablast\Auth\EmailLoginCodeSecret::configure($cfg, str_repeat('ac', 32));
+$codes = \Seablast\Auth\EmailLoginCode::forRequest($cfg, ['HTTPS' => 'on', 'HTTP_HOST' => 'app.example.test']);
+if (isset($request['proof'])) {
+    echo $user->loginWithEmailCode($codes, $request['id'], 'id', $request['proof'], $request['userId'])
+        ? 'accepted' : 'rejected';
+} else {
+    echo $user->verifyEmailCode($codes, $request['id'], null, 'id') === null ? 'rejected' : 'accepted';
+}
+PHP;
+        $processes = [];
+        for ($i = 0; $i < 2; ++$i) {
+            $pipes = [];
+            $process = proc_open(escapeshellarg(PHP_BINARY) . ' -d xdebug.mode=off -r ' . escapeshellarg($program), [
+                0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'],
+            ], $pipes, dirname(__DIR__), null, ['bypass_shell' => true]);
+            $this->assertIsResource($process);
+            $processes[] = [$process, $pipes];
+        }
+        $results = [];
+        try {
+            foreach ($processes as $index => [$process, $pipes]) {
+                $request = json_encode(['prefix' => $this->tablePrefix] + $jobs[$index]);
+                $this->assertIsString($request);
+                fwrite($pipes[0], $request);
+                fclose($pipes[0]);
+            }
+            foreach ($processes as [$process, $pipes]) {
+                $output = stream_get_contents($pipes[1]);
+                $errors = stream_get_contents($pipes[2]);
+                fclose($pipes[1]);
+                fclose($pipes[2]);
+                $this->assertSame(0, proc_close($process), (string) $errors);
+                $this->assertIsString($output);
+                $results[] = $output;
+            }
+        } finally {
+            foreach ($processes as [$process, $pipes]) {
+                foreach ($pipes as $pipe) {
+                    if (is_resource($pipe)) {
+                        fclose($pipe);
+                    }
+                }
+                if (is_resource($process)) {
+                    proc_terminate($process);
+                    proc_close($process);
+                }
+            }
+        }
+        sort($results);
+        return $results;
+    }
+
     protected function setUp(): void
     {
         if (!defined('APP_DIR')) {
@@ -146,6 +296,11 @@ class EmailTokenTransactionTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->codeTables) {
+            foreach (['email_login_rate_event', 'email_login_rate_limit', 'phinxlog'] as $table) {
+                $this->mysqli->query("DROP TABLE IF EXISTS `{$this->tablePrefix}{$table}`");
+            }
+        }
         foreach (['email_token', 'session_user', 'users'] as $table) {
             // isolated tables created for testing are dropped
             $this->mysqli->query('DROP TABLE `' . $this->tablePrefix . $table . '`');
@@ -155,65 +310,223 @@ class EmailTokenTransactionTest extends TestCase
         $_SESSION = $this->savedSession;
     }
 
+    public function testCodeAccountIpAndGlobalLimits(): void
+    {
+        $config = $this->codeConfiguration();
+        $config->setInt(AuthConstant::EMAIL_CODE_REQUEST_ACCOUNT_LIMIT, 2)
+            ->setInt(AuthConstant::EMAIL_CODE_REQUEST_IP_LIMIT, 2)
+            ->setInt(AuthConstant::EMAIL_CODE_REQUEST_APP_LIMIT, 3)
+            ->setInt(AuthConstant::EMAIL_CODE_FAILURE_ACCOUNT_LIMIT, 1)
+            ->setInt(AuthConstant::EMAIL_CODE_FAILURE_IP_LIMIT, 1)
+            ->setInt(AuthConstant::EMAIL_CODE_FAILURE_APP_LIMIT, 2);
+        $first = EmailLoginCode::forRequest($config, $this->codeServer());
+        $second = EmailLoginCode::forRequest($config, ['REMOTE_ADDR' => '192.0.2.2'] + $this->codeServer());
+        $third = EmailLoginCode::forRequest($config, ['REMOTE_ADDR' => '192.0.2.3'] + $this->codeServer());
+        $this->assertNotNull($first);
+        $this->assertNotNull($second);
+        $this->assertNotNull($third);
+        $a = $this->user->issueEmailCode($first, 'alice@example.test');
+        $this->assertNotNull($a);
+        $this->assertNull($this->user->issueEmailCode($second, 'alice@example.test'));
+        $this->assertNull($this->user->verifyEmailCode($first, $a['requestId'], null, 'id'));
+        $this->ageRequests(121);
+        $b = $this->user->issueEmailCode($first, 'ALICE@example.test');
+        $this->assertNotNull($b);
+        $this->assertNull($this->user->verifyEmailCode($second, $b['requestId'], $b['code'], 'id'));
+        $this->ageRequests(121);
+        $this->assertNull($this->user->issueEmailCode($second, 'alice@example.test'));
+        $this->assertNull($this->user->issueEmailCode($first, 'bob@example.test'));
+        $c = $this->user->issueEmailCode($second, 'bob@example.test');
+        $this->assertNotNull($c);
+        $this->assertNull($this->user->issueEmailCode($third, 'eve@example.test'));
+        $this->assertNull($this->user->verifyEmailCode($first, $c['requestId'], $c['code'], 'id'));
+        $this->assertNotNull($this->user->verifyEmailCode($second, $c['requestId'], $c['code'], 'id'));
+        $this->assertNull($this->user->verifyEmailCode($second, null, null, 'id'));
+        $this->assertNull($this->user->verifyEmailCode($third, $c['requestId'], $c['code'], 'id'));
+        $this->ageRequests(1801);
+        $this->assertNotNull($this->user->issueEmailCode($first, 'alice@example.test'));
+        $this->assertEquals(1, $this->fetchRow(
+            "SELECT COUNT(*) AS n FROM `{$this->tablePrefix}email_login_rate_event` WHERE operation = 'issue'"
+        )['n']);
+    }
+
+    public function testCodeConfirmationUsesSessionAndOriginalReturnUrl(): void
+    {
+        $config = $this->codeConfiguration();
+        $csrf = (new CsrfTokenManager())->getToken('sb_json')->getValue();
+        $email = ['email' => 'login@example.test', 'csrfToken' => $csrf];
+        $form = $this->codeRequest($config, $email);
+        $id = $form->loginCodeRequest;
+        $this->assertIsString($id);
+        $this->assertSame($id, $this->codeRequest($config, $email)->loginCodeRequest);
+        $this->assertSame($id, $this->codeRequest($config, [])->loginCodeRequest);
+        $form->configuration = $config;
+        $form->csrfToken = $csrf;
+        $html = (new Engine())->renderToString(__DIR__ . '/../views/user-control.latte', (array) $form);
+        $this->assertStringContainsString('autocomplete="one-time-code"', $html);
+        $this->assertStringContainsString('name="loginCodeRequest"', $html);
+        $this->assertStringNotContainsString('name="email"', $html);
+        $codes = EmailLoginCode::forRequest($config, $this->codeServer());
+        $this->assertNotNull($codes);
+        // Substitute a known code hash in the isolated row to avoid sending mail or storing plaintext in the session.
+        $hash = $codes->codeHash($id, '00127395');
+        $this->assertTrue($this->mysqli->query("UPDATE `{$this->tablePrefix}email_token` SET code_hash = '$hash'"));
+        $post = ['loginCode' => '0012 7395', 'loginCodeRequest' => $id, 'csrfToken' => $csrf];
+        $config->flag->deactivate(AuthConstant::FLAG_USE_EMAIL_LOGIN_CODE);
+        $this->assertFalse(isset($this->codeRequest($config, $post)->redirectionUrl));
+        $this->assertFalse(isset($this->codeRequest($config, [])->loginCodeRequest));
+        $config->flag->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN_CODE);
+        $this->assertFalse(isset($this->codeRequest($config, ['csrfToken' => 'invalid'] + $post)->redirectionUrl));
+        $session = $_SESSION;
+        $_SESSION = [];
+        $otherCsrf = (new CsrfTokenManager())->getToken('sb_json')->getValue();
+        $other = $this->codeRequest($config, ['csrfToken' => $otherCsrf] + $email);
+        $this->assertNotSame($id, $other->loginCodeRequest);
+        $this->assertSame($form->message, $other->message);
+        $this->assertFalse(isset($this->codeRequest($config, ['csrfToken' => $otherCsrf] + $post)->redirectionUrl));
+        $this->assertEquals(0, $this->fetchRow(
+            "SELECT code_failed_attempts AS n FROM `{$this->tablePrefix}email_token`"
+        )['n']);
+        $_SESSION = $session;
+        foreach (['cancel', 'confirm'] as $action) {
+            $result = $this->codeRequest($config, $post);
+            $this->assertSame(303, $result->httpCode);
+            $this->assertIsString($result->redirectionUrl);
+            $this->assertStringNotContainsString('00127395', serialize([$result, $_SESSION]));
+            $this->assertStringNotContainsString('0012 7395', serialize([$result, $_SESSION]));
+            $this->assertArrayNotHasKey('sbSessionToken', $_SESSION);
+            $query = [];
+            parse_str((string) parse_url($result->redirectionUrl, PHP_URL_QUERY), $query);
+            $confirmation = $this->codeRequest($config, [], $query);
+            $this->assertTrue($confirmation->showLoginConfirmation);
+            $this->assertSame($email['email'], $confirmation->targetEmail);
+            $before = session_id();
+            $response = $this->codeRequest($config, $query + ['loginAction' => $action, 'csrfToken' => $csrf]);
+            if ($action === 'cancel') {
+                $this->assertArrayNotHasKey('sbSessionToken', $_SESSION);
+                $this->assertSame($id, $this->codeRequest($config, [])->loginCodeRequest);
+            } else {
+                $this->assertSame('https://app.example.test/private?item=2', $response->redirectionUrl);
+                $this->assertNotSame($before, session_id());
+                $this->assertTrue($this->user->isAuthenticated());
+                $this->assertEquals(0, $this->fetchRow(
+                    "SELECT COUNT(*) AS n FROM `{$this->tablePrefix}email_token`"
+                )['n']);
+            }
+        }
+    }
+
+    public function testCodeExpiresAndConfirmationRechecksDomainAndSecret(): void
+    {
+        $legacy = $this->createLogin();
+        $config = $this->codeConfiguration();
+        $this->assertTrue($this->user->loginWithEmailToken($legacy['token']));
+        $this->user->logout();
+        $codes = EmailLoginCode::forRequest($config, $this->codeServer());
+        $this->assertNotNull($codes);
+        $request = $this->user->issueEmailCode($codes, 'new@example.test');
+        $this->assertNotNull($request);
+        $id = $request['requestId'];
+        $verified = $this->user->verifyEmailCode($codes, $id, $request['code'], 'session');
+        $this->assertNotNull($verified);
+        $proof = $verified['proof'];
+        $this->assertNull($this->user->getIdentityForEmailCode($codes, $id, 'other', $proof));
+        $this->user->setRegistrationAllowedEmailDomains(['other.test']);
+        $this->assertFalse($this->user->loginWithEmailCode($codes, $id, 'session', $proof, $verified['userId']));
+        $this->user->setRegistrationAllowedEmailDomains(['example.test']);
+        EmailLoginCodeSecret::configure($config, str_repeat('db', 32));
+        $this->assertNull($this->user->getIdentityForEmailCode($codes, $id, 'session', $proof));
+        $this->assertNotNull($this->user->getIdentityForEmailToken($request['token']));
+        EmailLoginCodeSecret::configure($config, str_repeat('ac', 32));
+        $this->ageRequests(900);
+        $this->assertNull($this->user->verifyEmailCode($codes, $id, $request['code'], 'session'));
+        $this->assertFalse($this->user->loginWithEmailCode($codes, $id, 'session', $proof, $verified['userId']));
+        $this->assertNull($this->user->getIdentityForEmailToken($request['token']));
+    }
+
+    public function testCodeFailuresDisableOnlyTheCode(): void
+    {
+        $config = $this->codeConfiguration();
+        $codes = EmailLoginCode::forRequest($config, $this->codeServer());
+        $this->assertNotNull($codes);
+        $request = $this->user->issueEmailCode($codes, 'failure@example.test');
+        $this->assertNotNull($request);
+        $id = $request['requestId'];
+        $wrong = $request['code'] === '00000000' ? '00000001' : '00000000';
+        for ($i = 0; $i < 6; ++$i) {
+            $this->assertNull($this->user->verifyEmailCode($codes, $id, $wrong, 'confirmation'));
+        }
+        $row = $this->fetchRow("SELECT * FROM `{$this->tablePrefix}email_token`");
+        $this->assertNull($row['code_hash']);
+        $this->assertEquals(5, $row['code_failed_attempts']);
+        $this->assertNull($this->user->verifyEmailCode($codes, $id, $request['code'], 'confirmation'));
+        $this->assertTrue($this->user->loginWithEmailToken($request['token']));
+    }
+
+    public function testCodeRateStorageFailureRollsBackIssuance(): void
+    {
+        $config = $this->codeConfiguration();
+        $codes = EmailLoginCode::forRequest($config, $this->codeServer());
+        $this->assertNotNull($codes);
+        $this->assertTrue($this->mysqli->query(
+            "ALTER TABLE `{$this->tablePrefix}email_login_rate_event` ADD required_value INT NOT NULL DEFAULT 0,"
+            . " ADD UNIQUE (required_value)"
+        ));
+        $this->assertNotNull($this->user->issueEmailCode($codes, 'first@example.test'));
+        $failed = false;
+        try {
+            $this->user->issueEmailCode($codes, 'second@example.test');
+        } catch (\Throwable $exception) {
+            $failed = true;
+        }
+        $this->assertTrue($failed);
+        foreach (['email_token', 'users', 'email_login_rate_event'] as $table) {
+            $this->assertEquals(1, $this->fetchRow("SELECT COUNT(*) AS n FROM `{$this->tablePrefix}{$table}`")['n']);
+        }
+    }
+
+    public function testConcurrentCodeAndLinkShareOneConsumption(): void
+    {
+        $codes = EmailLoginCode::forRequest($this->codeConfiguration(), $this->codeServer());
+        $this->assertNotNull($codes);
+        $request = $this->user->issueEmailCode($codes, 'race@example.test');
+        $this->assertNotNull($request);
+        $id = $request['requestId'];
+        $verified = $this->user->verifyEmailCode($codes, $id, $request['code'], 'id');
+        $this->assertNotNull($verified);
+        $results = $this->runConcurrentRequests([
+            ['token' => $request['token']],
+            ['id' => $id, 'proof' => $verified['proof'], 'userId' => $verified['userId']],
+        ]);
+        $this->assertSame(['accepted', 'rejected'], $results);
+        $this->assertNull($this->user->getIdentityForEmailToken($request['token']));
+        $this->assertEquals(1, $this->fetchRow(
+            "SELECT COUNT(*) AS n FROM `{$this->tablePrefix}session_user`"
+        )['n']);
+    }
+
     public function testConcurrentConsumersCanOnlyUseTokenOnce(): void
     {
-        if (!function_exists('proc_open')) {
-            $this->markTestSkipped('Concurrent login test requires proc_open.');
-        }
         $login = $this->createLogin();
-        $program = <<<'PHP'
-require 'vendor/autoload.php';
-define('APP_DIR', getcwd());
-$configuration = (new \Seablast\Seablast\SeablastSetup())->getConfiguration();
-$configuration->setString(\Seablast\Seablast\SeablastConstant::SB_PHINX_ENVIRONMENT, 'testing');
-$user = new \Seablast\Auth\IdentityManager($configuration->mysqli());
-$request = json_decode(stream_get_contents(STDIN), true);
-if (is_array($request) === false || is_string($request['prefix']) === false
-    || is_string($request['token']) === false) { exit(2); }
-$user->setTablePrefix($request['prefix']);
-$user->setRememberMeCookieEnabled(false);
-echo $user->loginWithEmailToken($request['token']) ? 'accepted' : 'rejected';
-PHP;
-        $processes = [];
-        for ($i = 0; $i < 2; ++$i) {
-            $pipes = [];
-            $process = proc_open(escapeshellarg(PHP_BINARY) . ' -d xdebug.mode=off -r ' . escapeshellarg($program), [
-                0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'],
-            ], $pipes, dirname(__DIR__), null, ['bypass_shell' => true]);
-            $this->assertIsResource($process);
-            $processes[] = [$process, $pipes];
-        }
-        $results = [];
-        try {
-            foreach ($processes as [$process, $pipes]) {
-                $request = json_encode(['token' => $login['token'], 'prefix' => $this->tablePrefix]);
-                $this->assertIsString($request);
-                fwrite($pipes[0], $request);
-                fclose($pipes[0]);
-            }
-            foreach ($processes as [$process, $pipes]) {
-                $results[] = stream_get_contents($pipes[1]);
-                $errors = stream_get_contents($pipes[2]);
-                fclose($pipes[1]);
-                fclose($pipes[2]);
-                $this->assertSame(0, proc_close($process), (string) $errors);
-            }
-        } finally {
-            foreach ($processes as [$process, $pipes]) {
-                foreach ($pipes as $pipe) {
-                    if (is_resource($pipe)) {
-                        fclose($pipe);
-                    }
-                }
-                if (is_resource($process)) {
-                    proc_terminate($process);
-                    proc_close($process);
-                }
-            }
-        }
-        sort($results);
-        $this->assertSame(['accepted', 'rejected'], $results);
+        $job = ['token' => $login['token']];
+        $this->assertSame(['accepted', 'rejected'], $this->runConcurrentRequests([$job, $job]));
         $this->assertNull($this->user->getIdentityForEmailToken($login['token']));
+    }
+
+    public function testConcurrentFailuresStopAtFive(): void
+    {
+        $codes = EmailLoginCode::forRequest($this->codeConfiguration(), $this->codeServer());
+        $this->assertNotNull($codes);
+        $request = $this->user->issueEmailCode($codes, 'failure-race@example.test');
+        $this->assertNotNull($request);
+        $job = ['id' => $request['requestId']];
+        for ($i = 0; $i < 4; ++$i) {
+            $this->assertNull($this->user->verifyEmailCode($codes, $request['requestId'], null, 'id'));
+        }
+        $this->assertSame(['rejected', 'rejected'], $this->runConcurrentRequests([$job, $job]));
+        $row = $this->fetchRow("SELECT * FROM `{$this->tablePrefix}email_token`");
+        $this->assertEquals(5, $row['code_failed_attempts']);
+        $this->assertNull($row['code_hash']);
     }
 
     public function testDatabaseFailureRollsBackConsumptionAndKeepsOriginalAccount(): void

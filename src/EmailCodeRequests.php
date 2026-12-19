@@ -139,13 +139,13 @@ trait EmailCodeRequests
         }
         if ($issue) {
             return (int) $row['recent'] > 0
-                || (int) $row['app_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_REQUEST_APP_LIMIT, 200)
-                || (int) $row['ip_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_REQUEST_IP_LIMIT, 20)
-                || (int) $row['account_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_REQUEST_ACCOUNT_LIMIT, 3);
+                || (int) $row['app_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_REQUEST_APP_LIMIT)
+                || (int) $row['ip_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_REQUEST_IP_LIMIT)
+                || (int) $row['account_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_REQUEST_ACCOUNT_LIMIT);
         }
-        return (int) $row['app_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_FAILURE_APP_LIMIT, 500)
-            || (int) $row['ip_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_FAILURE_IP_LIMIT, 50)
-            || (int) $row['account_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_FAILURE_ACCOUNT_LIMIT, 15);
+        return (int) $row['app_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_FAILURE_APP_LIMIT)
+            || (int) $row['ip_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_FAILURE_IP_LIMIT)
+            || (int) $row['account_count'] >= $codes->limit(AuthConstant::EMAIL_CODE_FAILURE_ACCOUNT_LIMIT);
     }
 
     private function recordRateEvent(EmailLoginCode $codes, string $operation, ?string $account): void

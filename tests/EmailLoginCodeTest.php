@@ -74,6 +74,20 @@ class EmailLoginCodeTest extends TestCase
         }
     }
 
+    public function testConfiguredLimits(): void
+    {
+        $config = new SeablastConfiguration();
+        $configure = require __DIR__ . '/../conf/app.conf.php';
+        $this->assertIsCallable($configure);
+        $configure($config);
+        $this->assertSame(3, $config->getInt(AuthConstant::EMAIL_CODE_REQUEST_ACCOUNT_LIMIT));
+        $this->assertSame(20, $config->getInt(AuthConstant::EMAIL_CODE_REQUEST_IP_LIMIT));
+        $this->assertSame(200, $config->getInt(AuthConstant::EMAIL_CODE_REQUEST_APP_LIMIT));
+        $this->assertSame(15, $config->getInt(AuthConstant::EMAIL_CODE_FAILURE_ACCOUNT_LIMIT));
+        $this->assertSame(50, $config->getInt(AuthConstant::EMAIL_CODE_FAILURE_IP_LIMIT));
+        $this->assertSame(500, $config->getInt(AuthConstant::EMAIL_CODE_FAILURE_APP_LIMIT));
+    }
+
     public function testEmailAlternatives(): void
     {
         $url = 'https://example.test/user?token=test';

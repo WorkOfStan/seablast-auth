@@ -31,6 +31,8 @@ feat!: Disable email login and registration requests by default
 
 - Require `AuthConstant::FLAG_USE_EMAIL_LOGIN` to display the bundled email form and accept requests for new links in `UserModel`, even when Turnstile is already configured.
 - Simplify the group membership lookup using the foreign key and preserve membership expiration checks.
+- Define all six email code rate limits in `conf/app.conf.php` so applications can inspect and override the defaults.
+- Bump the default FACEBOOK_API_VERSION from v21.0 to the latest v27.0
 
 ### Fixed
 

@@ -112,6 +112,9 @@ class EmailTokenTransactionTest extends TestCase
             ->onlyMethods(['dbmsTablePrefix', 'mysqli'])->getMock();
         $configuration->method('dbmsTablePrefix')->willReturn($this->tablePrefix);
         $configuration->method('mysqli')->willReturn($this->mysqli);
+        $configure = require __DIR__ . '/../conf/app.conf.php';
+        $this->assertIsCallable($configure);
+        $configure($configuration);
         $configuration->setString(AuthConstant::USER_ROUTE, '/user')
             ->setString(AuthConstant::TEXT_EMAIL_LOGIN, 'Login: %URL%')
             ->setString(AuthConstant::TEXT_EMAIL_REGISTRATION, 'Registration: %URL%')
@@ -208,6 +211,7 @@ if (isset($request['token'])) {
     exit;
 }
 $cfg = new \Seablast\Seablast\SeablastConfiguration();
+(require 'conf/app.conf.php')($cfg);
 $cfg->flag->activate(\Seablast\Auth\AuthConstant::FLAG_USE_EMAIL_LOGIN)
     ->activate(\Seablast\Auth\AuthConstant::FLAG_USE_EMAIL_LOGIN_CODE);
 \Seablast\Auth\EmailLoginCodeSecret::configure($cfg, str_repeat('ac', 32));

@@ -103,7 +103,9 @@ code flag on all nodes before reverting the migration. Existing links need no co
 | Emails issued        | 3 / 15 min  | 20 / 15 min | 200 / 15 min |
 | Failed code attempts | 15 / 30 min | 50 / 15 min | 500 / 15 min |
 
-The 120-second resend cooldown also applies. Override a limit with a positive integer, e.g.
+The 120-second resend cooldown also applies. Auth sets all six defaults in
+[conf/app.conf.php](conf/app.conf.php). If you construct a standalone configuration, run that
+callback before applying overrides. In your application's `conf/app.conf.local.php`, use a positive integer, e.g.
 `$SBConfig->setInt(AuthConstant::EMAIL_CODE_REQUEST_ACCOUNT_LIMIT, 4);`. Use
 `EMAIL_CODE_REQUEST_` or `EMAIL_CODE_FAILURE_` followed by `ACCOUNT_LIMIT`, `IP_LIMIT` or
 `APP_LIMIT`. Unresolved clients share one IP counter. The application scope covers a shared

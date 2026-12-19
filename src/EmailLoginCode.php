@@ -70,9 +70,15 @@ final class EmailLoginCode
         return EmailLoginCodeSecret::sign($this->configuration, 'email-ip:' . $this->ip);
     }
 
-    public function limit(string $key, int $default): int
+    /**
+     * Read a configured email code rate limit, enforcing a minimum of one.
+     *
+     * @param string $key Configuration key for the rate limit.
+     * @return int Configured limit, or one if the value is less than one.
+     */
+    public function limit(string $key): int
     {
-        return $this->configuration->exists($key) ? max(1, $this->configuration->getInt($key)) : $default;
+        return max(1, $this->configuration->getInt($key));
     }
 
     /** @param mixed $value */

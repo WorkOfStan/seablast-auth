@@ -33,6 +33,7 @@ feat!: Disable email login and registration requests by default
 - Simplify the group membership lookup using the foreign key and preserve membership expiration checks.
 - Define all six email code rate limits in `conf/app.conf.php` so applications can inspect and override the defaults.
 - Bump the default FACEBOOK_API_VERSION from v21.0 to the latest v27.0
+- Redesign login and registration emails with a responsive layout, a prominent code and configurable button colors.
 
 ### Fixed
 

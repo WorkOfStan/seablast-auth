@@ -784,7 +784,7 @@ class UserModel implements SeablastModelInterface
             $subject,
             $plainText,
             [
-                'html' => LoginEmailRenderer::html($template, $loginUrl, $buttonLabel, $code),
+                'html' => LoginEmailRenderer::html($template, $loginUrl, $buttonLabel, $code, $this->configuration),
             ]
         );
         Debugger::barDump($this->configuration->getString(SeablastConstant::FROM_MAIL_ADDRESS), 'Email sent from');

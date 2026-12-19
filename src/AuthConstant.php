@@ -10,10 +10,14 @@ namespace Seablast\Auth;
  */
 class AuthConstant
 {
+    /** @var string string HTML email button background (#RRGGBB) */
+    public const BUTTON_EMAIL_BACKGROUND_COLOR = 'AuthApp:BUTTON_EMAIL_BACKGROUND_COLOR';
     /** @var string string Label of the button in the HTML login email */
     public const BUTTON_EMAIL_LOGIN = 'AuthApp:BUTTON_EMAIL_LOGIN';
     /** @var string string Label of the button in the HTML registration email */
     public const BUTTON_EMAIL_REGISTRATION = 'AuthApp:BUTTON_EMAIL_REGISTRATION';
+    /** @var string string HTML email button text (#RRGGBB) */
+    public const BUTTON_EMAIL_TEXT_COLOR = 'AuthApp:BUTTON_EMAIL_TEXT_COLOR';
     /** @var string string Comma-separated exact frontend hostnames allowed for this deployment */
     public const CLOUDFLARE_TURNSTILE_HOSTNAMES = 'AuthApp:CLOUDFLARE_TURNSTILE_HOSTNAMES';
     /** @var string string Private Cloudflare Turnstile secret key */

@@ -432,6 +432,19 @@ places the Czech instructions and grouped code immediately after the first `%URL
 | Plain text | `TEXT_EMAIL_LOGIN` / `TEXT_EMAIL_REGISTRATION` with `%URL%` moved to its own line      |
 | HTML       | The same text, escaped, with `%URL%` replaced by a button and a fallback link below it |
 
+The HTML email shows the full clickable URL below the button and groups the selectable
+code in a separate block. To customize the button for both login and registration,
+set a contrasting color pair in the application's `conf/app.conf.php`:
+
+```php
+$SBConfig
+    ->setString(AuthConstant::BUTTON_EMAIL_BACKGROUND_COLOR, '#164E63') // blue
+    ->setString(AuthConstant::BUTTON_EMAIL_TEXT_COLOR, '#FFFFFF'); // white
+```
+
+Each color accepts `#RRGGBB`. Missing or invalid values fall back independently to
+`#1a73e8` for the background and `#ffffff` for the text.
+
 Deliverability settings (set them in the application's `conf/app.conf.php`):
 
 ```php

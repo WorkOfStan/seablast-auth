@@ -22,7 +22,7 @@ final class EmailLoginCodeSecret
         if (preg_match('/\A[0-9a-fA-F]{64}\z/', $hex) === 1) {
             $bytes = hex2bin($hex);
             if ($bytes !== false) {
-                self::$keys[$configuration] = $bytes;
+                self::$keys->offsetSet($configuration, $bytes);
             }
         }
     }

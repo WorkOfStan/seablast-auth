@@ -177,7 +177,7 @@ trait EmailCodeRequests
             $result = null;
             if (!$this->rateLimited($codes, 'failure', $account)) {
                 if (
-                    $row !== null && $code !== null
+                    $requestId !== null && $row !== null && $code !== null
                     && hash_equals((string) $row['code_hash'], $codes->codeHash($requestId, $code))
                 ) {
                     $result = [

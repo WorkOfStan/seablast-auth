@@ -88,7 +88,10 @@ class UserModel implements SeablastModelInterface
     private function beginLoginConfirmation(bool $authenticated): stdClass
     {
         $token = $this->superglobals->get[self::TOKEN_PARAMETER];
-        $identity = is_string($token) && $token !== '' ? $this->user->getIdentityForEmailToken($token) : null;
+        if (!is_string($token) || $token === '') {
+            return $this->loginError($authenticated);
+        }
+        $identity = $this->user->getIdentityForEmailToken($token);
         if ($identity === null) {
             return $this->loginError($authenticated);
         }

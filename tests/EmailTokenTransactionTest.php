@@ -237,11 +237,13 @@ PHP;
                 fclose($pipes[0]);
             }
             foreach ($processes as [$process, $pipes]) {
-                $results[] = stream_get_contents($pipes[1]);
+                $output = stream_get_contents($pipes[1]);
                 $errors = stream_get_contents($pipes[2]);
                 fclose($pipes[1]);
                 fclose($pipes[2]);
                 $this->assertSame(0, proc_close($process), (string) $errors);
+                $this->assertIsString($output);
+                $results[] = $output;
             }
         } finally {
             foreach ($processes as [$process, $pipes]) {

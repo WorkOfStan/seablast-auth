@@ -1,9 +1,7 @@
-<div n:if="$showLogin">
+{var $emailLogin = new \Seablast\Auth\EmailLoginForm($configuration)}
+<div n:if="$showLogin && $emailLogin->isAvailable()">
     {* todo consider invoking Turnstile only in the case of providing email, not when social login would be used *}
-    {var $turnstileEnabled = $configuration->exists('AuthApp:CLOUDFLARE_TURNSTILE_SITE_KEY')
-        && $configuration->exists('AuthApp:CLOUDFLARE_TURNSTILE_SECRET_KEY')
-        && trim($configuration->getString('AuthApp:CLOUDFLARE_TURNSTILE_SITE_KEY')) !== ''
-        && trim($configuration->getString('AuthApp:CLOUDFLARE_TURNSTILE_SECRET_KEY')) !== ''}
+    {var $turnstileEnabled = $emailLogin->getSiteKey() !== ''}
     <script n:if="$turnstileEnabled" n:attr="nonce: $cspNonce ?? null"
         src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
     {* Show form with email and CSRF *}
@@ -11,7 +9,7 @@
         <input type="email" name="email" placeholder="vas@email.cz" autofocus="true"/>
         <input type="hidden" value="{$csrfToken}" name="csrfToken"/>
         <div n:if="$turnstileEnabled" class="cf-turnstile" data-action="login_email"
-            data-sitekey="{=trim($configuration->getString('AuthApp:CLOUDFLARE_TURNSTILE_SITE_KEY'))}"></div>
+            data-sitekey="{$emailLogin->getSiteKey()}"></div>
         <input type="submit" value="Ok">
     </form>
 </div>

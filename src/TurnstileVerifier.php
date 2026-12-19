@@ -35,6 +35,12 @@ class TurnstileVerifier
         return false;
     }
 
+    /** @return string[] */
+    public static function hostnames(string $hosts): array
+    {
+        return array_filter(array_map('trim', explode(',', $hosts)));
+    }
+
     public function isEnabled(): bool
     {
         return $this->configuredString(AuthConstant::CLOUDFLARE_TURNSTILE_SITE_KEY) !== ''
@@ -46,10 +52,7 @@ class TurnstileVerifier
         if (!$this->isEnabled()) {
             return true;
         }
-        $hostnames = array_filter(array_map(
-            'trim',
-            explode(',', $this->configuredString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES))
-        ));
+        $hostnames = self::hostnames($this->configuredString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES));
         if (trim($token) === '') {
             return $this->deny('missing_or_empty_token');
         }

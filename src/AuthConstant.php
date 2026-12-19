@@ -30,6 +30,8 @@ class AuthConstant
     public const FLAG_REMEMBER_ME_COOKIE = 'AuthApp:FLAG_REMEMBER_ME_COOKIE';
     /** @var string bool Social login custom button instead of native one */
     public const FLAG_SOCIAL_LOGIN_CUSTOM = 'AuthApp:FLAG_SOCIAL_LOGIN_CUSTOM';
+    /** @var string bool Enable email login requests (default off). Protect public forms with Turnstile. */
+    public const FLAG_USE_EMAIL_LOGIN = 'AuthApp:FLAG_USE_EMAIL_LOGIN';
     /** @var string bool Use or not use a social login */
     public const FLAG_USE_SOCIAL_LOGIN = 'AuthApp:FLAG_USE_SOCIAL_LOGIN';
     /** @var string string Display name for the default sender email address */

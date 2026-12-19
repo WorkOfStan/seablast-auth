@@ -79,6 +79,7 @@ class EmailTokenTransactionTest extends TestCase
 
     private function requestLoginEmail(SeablastConfiguration $configuration, string $email): stdClass
     {
+        $configuration->flag->activate(AuthConstant::FLAG_USE_EMAIL_LOGIN);
         return (new UserModel($configuration, new Superglobals([], [
             'csrfToken' => (new CsrfTokenManager())->getToken('sb_json')->getValue(),
             'email' => $email,

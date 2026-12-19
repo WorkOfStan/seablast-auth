@@ -98,9 +98,9 @@ only for trusted reverse proxies. On HTTP or with a missing or malformed key, Au
 and sends links only. Incomplete Turnstile settings block both forms. To roll back, disable the
 code flag on all nodes before reverting the migration. Existing links need no conversion.
 
-| Rolling limit | Account | Client IP | Application |
-| --- | --- | --- | --- |
-| Emails issued | 3 / 15 min | 20 / 15 min | 200 / 15 min |
+| Rolling limit        | Account     | Client IP   | Application  |
+| -------------------- | ----------- | ----------- | ------------ |
+| Emails issued        | 3 / 15 min  | 20 / 15 min | 200 / 15 min |
 | Failed code attempts | 15 / 30 min | 50 / 15 min | 500 / 15 min |
 
 The 120-second resend cooldown also applies. Override a limit with a positive integer, e.g.
@@ -189,11 +189,11 @@ add the authentication migration path to the application's Phinx configuration:
 
 Avoid conflicts with these application-prefixed tables:
 
-| Migration family | Tables                                           |
-| ---------------- | ------------------------------------------------ |
-| User             | `users`, `roles`, `email_token`, `session_user`  |
+| Migration family  | Tables                                             |
+| ----------------- | -------------------------------------------------- |
+| User              | `users`, `roles`, `email_token`, `session_user`    |
 | Email code limits | `email_login_rate_limit`, `email_login_rate_event` |
-| User groups      | `group`, `user_group`, `group_activation_tokens` |
+| User groups       | `group`, `user_group`, `group_activation_tokens`   |
 
 **InnoDB is required** for foreign keys, confirmed login transactions, and row locks.
 Phinx's MySQL adapter defaults to InnoDB when no engine is specified. Before upgrading,
@@ -498,12 +498,12 @@ $SBConfig
     ->setString(AuthConstant::CLOUDFLARE_TURNSTILE_HOSTNAMES, 'example.com,www.example.com');
 ```
 
-| Boundary     | Contract                                                                                                                                                         |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enablement   | With email login enabled, setting any Turnstile value requires both keys and at least one hostname. Whitespace around values is ignored.                         |
-| Incomplete   | Hide the form, reject new link requests and log a Tracy warning without configuration values.                                                                    |
-| Hostnames    | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all                                         |
-| Verification | Require CSRF, boolean success, allowed hostname and the matching action before issuing email or checking a code. Network failures reject. |
+| Boundary     | Contract                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enablement   | With email login enabled, setting any Turnstile value requires both keys and at least one hostname. Whitespace around values is ignored.                                                                |
+| Incomplete   | Hide the form, reject new link requests and log a Tracy warning without configuration values.                                                                                                           |
+| Hostnames    | Exact frontend names, no schemes/ports/paths; configure Cloudflare allowed domains too; enabled + empty list rejects all                                                                                |
+| Verification | Require CSRF, boolean success, allowed hostname and the matching action before issuing email or checking a code. Network failures reject.                                                               |
 | Scope        | Use `login_email` for email requests and a fresh `login_code` challenge for each code submission. Confirmation, Remember Me, social login and direct `IdentityManager::login()` stay outside this gate. |
 
 Use deployment-specific hosts; production must exclude localhost/127.0.0.1. The public

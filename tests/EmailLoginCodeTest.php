@@ -79,10 +79,12 @@ class EmailLoginCodeTest extends TestCase
         $url = 'https://example.test/user?token=test';
         foreach (["Link: %URL%\n\n%CODE%", 'Link: %URL%'] as $template) {
             foreach ([null, '00127395'] as $code) {
-                foreach ([
+                foreach (
+                    [
                     LoginEmailRenderer::plainText($template, $url, $code),
                     LoginEmailRenderer::html($template, $url, 'Login', $code),
-                ] as $body) {
+                    ] as $body
+                ) {
                     $this->assertStringContainsString($url, $body);
                     $this->assertStringNotContainsString('%CODE%', $body);
                     $this->assertSame($code === null ? 0 : 1, substr_count($body, '0012 7395'));

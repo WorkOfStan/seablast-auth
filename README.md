@@ -423,7 +423,7 @@ In order to send emails, the `SeablastConstant::USER_MAIL_ENABLED` flag MUST be 
 
 Keep `%URL%` and optionally place `%CODE%` on its own line in both templates. Auth removes
 that line for link-only delivery. If codes are enabled and the placeholder is absent, Auth
-appends Czech instructions and the grouped code to both plain text and HTML.
+places the Czech instructions and grouped code immediately after the first `%URL%` in both plain text and HTML.
 
 `UserModel` sends the login/registration email as `multipart/alternative`:
 

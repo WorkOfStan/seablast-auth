@@ -25,8 +25,15 @@ class LoginEmailRenderer
             return str_replace(self::CODE_PLACEHOLDER, '', $template);
         }
         if (strpos($template, self::CODE_PLACEHOLDER) === false) {
-            $template .= "\n\nV prohlížeči, ve kterém jste o přihlášení požádali, můžete zadat kód:"
+            $instructions = "\n\nV prohlížeči, ve kterém jste o přihlášení požádali, můžete zadat kód:"
                 . "\n\n%CODE%\n\nOdkaz i kód platí 15 minut. Přihlášení lze dokončit pouze jednou.";
+            $position = strpos($template, self::URL_PLACEHOLDER);
+            $offset = $position === false ? strlen($template) : $position + strlen(self::URL_PLACEHOLDER);
+            $closing = ltrim((string) substr($template, $offset));
+            $template = substr($template, 0, $offset) . $instructions;
+            if ($closing !== '') {
+                $template .= "\n\n" . $closing;
+            }
         }
         return str_replace(self::CODE_PLACEHOLDER, EmailLoginCode::format($code), $template);
     }

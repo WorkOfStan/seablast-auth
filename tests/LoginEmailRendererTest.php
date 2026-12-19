@@ -12,6 +12,20 @@ class LoginEmailRendererTest extends TestCase
     /** @var string */
     private const URL = 'https://example.com/user?token=abc&returnUrl=%2Fbook%3Fid%3D1';
 
+    public function testDefaultCodeInstructionsFollowLinkBeforeClosing(): void
+    {
+        $template = "Login %URL%\r\n\r\nBye.";
+        $text = LoginEmailRenderer::plainText($template, self::URL, '01234567');
+        $this->assertStringContainsString(self::URL . "\n\nV prohlížeči", $text);
+        $this->assertStringContainsString("0123 4567\n\nOdkaz", $text);
+        $this->assertStringEndsWith("pouze jednou.\n\nBye.", $text);
+
+        $html = LoginEmailRenderer::html($template, self::URL, 'Login', '01234567');
+        $this->assertStringContainsString('</a></p>' . PHP_EOL . '<p>V prohlížeči', $html);
+        $this->assertStringContainsString('<p>0123 4567</p>', $html);
+        $this->assertStringContainsString('pouze jednou.</p>' . PHP_EOL . '<p>Bye.</p>', $html);
+    }
+
     public function testHtmlContainsEscapedButtonAndFallbackLink(): void
     {
         $html = LoginEmailRenderer::html(

@@ -8,11 +8,19 @@
 use Seablast\Auth\AuthConstant;
 use Seablast\Seablast\SeablastConfiguration;
 use Seablast\Seablast\SeablastConstant;
+use Tracy\Debugger;
 
 return static function (SeablastConfiguration $SBConfig): void {
+    // Core may dump the controller, including POST data, before UserModel processes the request.
+    $hidden = ['loginCode', 'cf-turnstile-response'];
+    Debugger::$keysToHide = array_values(array_unique(array_merge(Debugger::$keysToHide, $hidden)));
+    $screen = Debugger::getBlueScreen();
+    $screen->keysToHide = array_values(array_unique(array_merge($screen->keysToHide, $hidden)));
+
     $SBConfig->flag
         // Enable only with spam protection on public sites. See README "Cloudflare Turnstile" for all three settings.
         ->deactivate(AuthConstant::FLAG_USE_EMAIL_LOGIN)
+        ->deactivate(AuthConstant::FLAG_USE_EMAIL_LOGIN_CODE) // Requires HTTPS and EmailLoginCodeSecret::configure().
         ->activate(AuthConstant::FLAG_USE_SOCIAL_LOGIN) // actual social login requires AuthApp:..social.._ID
         // - AuthApp:GOOGLE_CLIENT_ID
         // - AuthApp:FACEBOOK_APP_ID

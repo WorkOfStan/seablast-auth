@@ -40,6 +40,20 @@ class TurnstileVerifierTest extends TestCase
         Debugger::setLogger($this->previousLogger);
     }
 
+    public function testCodeActionIsDistinctFromRequestAction(): void
+    {
+        foreach (['login_code', 'login_email'] as $action) {
+            $client = $this->createMock(ClientInterface::class);
+            $client->method('request')->willReturn(new Response(
+                200,
+                [],
+                '{"success":true,"hostname":"example.test","action":"' . $action . '"}'
+            ));
+            $verifier = new TurnstileVerifier($this->configuration(), $client);
+            $this->assertSame($action === 'login_code', $verifier->verify('token', 'login_code'));
+        }
+    }
+
     public function testDebugLogOnlyContainsRecognizedErrorCodes(): void
     {
         $logger = $this->createMock(ILogger::class);

@@ -29,6 +29,7 @@ use Webmozart\Assert\Assert;
 class IdentityManager implements IdentityManagerInterface
 {
     use \Nette\SmartObject;
+    use EmailCodeRequests;
     use PreparedQueries;
 
     private const TOKEN_HASH_ALGORITHM = 'sha256';
@@ -131,6 +132,57 @@ class IdentityManager implements IdentityManagerInterface
     }
 
     /**
+     * Both login methods lock the same email_token row before checking eligibility and consuming it.
+     *
+     * @param callable(): (array<string, scalar|null>|null) $lookup
+     */
+    private function consumeEmailRequest(callable $lookup, ?int $expectedUserId): bool
+    {
+        $this->executeTransactionCommand('START TRANSACTION');
+        try {
+            $row = $lookup();
+            if (
+                $row === null || ($expectedUserId !== null && (int) $row['user_id'] !== $expectedUserId)
+                || ($row['last_login'] === null && !$this->isRegistrationDomainAllowed((string) $row['email']))
+            ) {
+                $this->executeTransactionCommand('ROLLBACK');
+                return false;
+            }
+            // Token is one time only, including requests from different PHP sessions.
+            $deleted = $this->executeWriteQuery(
+                "DELETE FROM `{$this->tablePrefix}email_token` WHERE id = ? AND created > (NOW() - INTERVAL 15 MINUTE)",
+                'i',
+                [(int) $row['id']]
+            );
+            if ($deleted !== 1) {
+                $this->executeTransactionCommand('ROLLBACK');
+                return false;
+            }
+            // Update last_access by recording the successful login in the same transaction.
+            $this->executeWriteQuery(
+                "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE id = ?",
+                'i',
+                [(int) $row['user_id']]
+            );
+            $tokens = $this->insertSessionTokens((int) $row['user_id']);
+            foreach ([$_SESSION['sbSessionToken'] ?? null, $_COOKIE['sbRememberMe'] ?? null] as $oldToken) {
+                if (is_string($oldToken)) {
+                    $this->deleteSessionToken($oldToken);
+                }
+            }
+            $this->executeTransactionCommand('COMMIT');
+        } catch (\Throwable $exception) {
+            $this->executeTransactionCommand('ROLLBACK');
+            throw $exception;
+        }
+        $this->email = (string) $row['email'];
+        $this->roleId = (int) $row['role_id'];
+        $this->userId = (int) $row['user_id'];
+        $this->publishSessionTokens($tokens, true);
+        return true;
+    }
+
+    /**
      * Creates a session ID and a remember-me token.
      *
      * TODO consider inserting token type (short session, long Remember Me) for selective purge.
@@ -210,22 +262,49 @@ class IdentityManager implements IdentityManagerInterface
     }
 
     /**
+     * Read both credentials through the same primary-key lock. Locking by two different unique indexes
+     * can deadlock when the winner deletes the row and needs the other index entry.
+     *
+     * @return array<string, scalar|null>|null
+     */
+    private function fetchEmailRequest(string $credential, bool $lock, bool $byCode): ?array
+    {
+        $column = $byCode ? 'code_request_id' : 'token';
+        $table = "`{$this->tablePrefix}email_token`";
+        $fields = $byCode ? 'et.code_hash, et.code_failed_attempts,' : '';
+        $predicate = $byCode ? ' AND et.code_hash IS NOT NULL AND et.code_failed_attempts < 5' : '';
+        $index = '';
+        $types = 's';
+        $values = [$credential];
+        if ($lock) {
+            $candidate = $this->fetchFirstRow("SELECT id FROM $table WHERE $column = ?", 's', $values);
+            if ($candidate === null) {
+                return null;
+            }
+            $index = ' FORCE INDEX (PRIMARY)';
+            $predicate .= ' AND et.id = ?';
+            $types .= 'i';
+            $values[] = (int) $candidate['id'];
+        }
+        return $this->fetchFirstRow(
+            "SELECT et.id, $fields u.id AS user_id, u.email, u.role_id, u.last_login,"
+            . " UNIX_TIMESTAMP(et.created) + 900 AS expires_at"
+            . " FROM $table et$index JOIN `{$this->tablePrefix}users` u ON u.email = et.email"
+            . " WHERE et.$column = ?$predicate AND et.created > NOW() - INTERVAL 15 MINUTE LIMIT 1"
+            . ($lock ? ' FOR UPDATE' : ''),
+            $types,
+            $values
+        );
+    }
+
+    /**
      * Reads a valid email token, optionally locking it until the transaction ends.
      *
-     * @return array<?scalar>|null
+     * @return array<string, scalar|null>|null
      */
     private function fetchEmailToken(string $token, bool $lock = false): ?array
     {
-        return $this->fetchFirstRow(
-            "SELECT et.id, u.id AS user_id, u.email, u.role_id, u.last_login,"
-            . " UNIX_TIMESTAMP(et.created) + 900 AS expires_at"
-            . " FROM `{$this->tablePrefix}email_token` et"
-            . " JOIN `{$this->tablePrefix}users` u ON u.email = et.email"
-            . " WHERE et.token = ?"
-            . " AND et.created > (NOW() - INTERVAL 15 MINUTE) LIMIT 1" . ($lock ? ' FOR UPDATE' : ''),
-            's',
-            [$this->hashToken($token)]
-        );
+        return $this->fetchEmailRequest($this->hashToken($token), $lock, false);
     }
 
     /**
@@ -549,8 +628,6 @@ class IdentityManager implements IdentityManagerInterface
     /**
      * Logic for the user login. Validate email and return a token to be sent by email.
      *
-     * TODO allow inserting the token into an HTML input field.
-     *
      * @param string $email
      * @return string
      */
@@ -574,48 +651,9 @@ class IdentityManager implements IdentityManagerInterface
      */
     public function loginWithEmailToken(string $token, ?int $expectedUserId = null): bool
     {
-        $this->executeTransactionCommand('START TRANSACTION');
-        try {
-            $row = $this->fetchEmailToken($token, true);
-            if (
-                $row === null || ($expectedUserId !== null && (int) $row['user_id'] !== $expectedUserId)
-                || ($row['last_login'] === null && !$this->isRegistrationDomainAllowed((string) $row['email']))
-            ) {
-                $this->executeTransactionCommand('ROLLBACK');
-                return false;
-            }
-            // Token is one time only, including requests from different PHP sessions.
-            $deleted = $this->executeWriteQuery(
-                "DELETE FROM `{$this->tablePrefix}email_token` WHERE id = ? AND created > (NOW() - INTERVAL 15 MINUTE)",
-                'i',
-                [(int) $row['id']]
-            );
-            if ($deleted !== 1) {
-                $this->executeTransactionCommand('ROLLBACK');
-                return false;
-            }
-            // Update last_access by recording the successful login in the same transaction.
-            $this->executeWriteQuery(
-                "UPDATE `{$this->tablePrefix}users` SET last_login = CURRENT_TIMESTAMP WHERE id = ?",
-                'i',
-                [(int) $row['user_id']]
-            );
-            $tokens = $this->insertSessionTokens((int) $row['user_id']);
-            foreach ([$_SESSION['sbSessionToken'] ?? null, $_COOKIE['sbRememberMe'] ?? null] as $oldToken) {
-                if (is_string($oldToken)) {
-                    $this->deleteSessionToken($oldToken);
-                }
-            }
-            $this->executeTransactionCommand('COMMIT');
-        } catch (\Throwable $exception) {
-            $this->executeTransactionCommand('ROLLBACK');
-            throw $exception;
-        }
-        $this->email = (string) $row['email'];
-        $this->roleId = (int) $row['role_id'];
-        $this->userId = (int) $row['user_id'];
-        $this->publishSessionTokens($tokens, true);
-        return true;
+        return $this->consumeEmailRequest(function () use ($token) {
+            return $this->fetchEmailToken($token, true);
+        }, $expectedUserId);
     }
 
     /**

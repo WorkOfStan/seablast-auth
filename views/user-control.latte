@@ -3,6 +3,9 @@
 {else}
 <div>
   {include 'inherite.latte', latte => 'login-form.latte'}
+  {if !empty($loginCodeRequest)}
+    {include 'inherite.latte', latte => 'login-code.latte'}
+  {/if}
 </div>
 {if !$configuration->flag->status('SB:USER_IS_AUTHENTICATED') && $configuration->flag->status('AuthApp:FLAG_USE_SOCIAL_LOGIN') && $showLogin}
     <div n:if="$configuration->exists('AuthApp:FACEBOOK_APP_ID') && $configuration->exists('AuthApp:FACEBOOK_APP_SECRET')">

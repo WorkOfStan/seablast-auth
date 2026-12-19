@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 feat!: Disable email login and registration requests by default
 
+### Added
+
+- Add optional eight-digit email codes for signing in from the requesting browser while reading mail on another device.
+
 ### Changed
 
 - Require `AuthConstant::FLAG_USE_EMAIL_LOGIN` to display the bundled email form and accept requests for new links in `UserModel`, even when Turnstile is already configured.
@@ -35,6 +39,7 @@ feat!: Disable email login and registration requests by default
 ### Security
 
 - Hide the email form and reject direct requests for new links when Turnstile configuration is incomplete.
+- Bind codes to the requesting session, limit requests and failed attempts, and consume the code and link together on confirmation.
 
 ## [0.3.1] - 2026-12-13
 

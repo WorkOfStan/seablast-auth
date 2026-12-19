@@ -92,28 +92,13 @@ class UserModel implements SeablastModelInterface
         if ($identity === null) {
             return $this->loginError($authenticated);
         }
-        $redirectUrl = $this->getPostLoginRedirectUrl();
-        if ($authenticated && $this->user->getUserId() === $identity['userId']) {
-            return (object) ['redirectionUrl' => $redirectUrl, 'httpCode' => 303];
-        }
-        $confirmations = $this->getLoginConfirmations();
-        while (count($confirmations) >= self::CONFIRMATION_LIMIT) {
-            array_shift($confirmations);
-        }
-        $id = bin2hex(random_bytes(16));
-        $confirmations[$id] = [
-            'token' => $token,
-            'userId' => $identity['userId'],
-            'email' => $identity['email'],
-            'expiresAt' => $identity['expiresAt'],
-            'sourceUserId' => $authenticated ? $this->user->getUserId() : null,
-            'redirectUrl' => $redirectUrl,
-        ];
-        $_SESSION[$this->getConfirmationSessionKey()] = $confirmations;
-        return (object) [
-            'redirectionUrl' => $this->getAbsoluteUserUrl() . '?' . self::CONFIRMATION_PARAMETER . '=' . $id,
-            'httpCode' => 303,
-        ];
+        return $this->createConfirmation(
+            $authenticated,
+            $identity,
+            $this->getPostLoginRedirectUrl(),
+            bin2hex(random_bytes(16)),
+            $token
+        );
     }
 
     /**
@@ -129,6 +114,40 @@ class UserModel implements SeablastModelInterface
             self::RETURN_URL_PARAMETER => $this->getCurrentReturnUrl(),
         ];
         return $this->getAbsoluteUserUrl() . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /** @param array{userId: int, email: string, expiresAt: int} $identity */
+    private function createConfirmation(
+        bool $authenticated,
+        array $identity,
+        string $redirectUrl,
+        string $id,
+        string $token,
+        ?string $requestId = null,
+        ?string $proof = null
+    ): stdClass {
+        if ($authenticated && $this->user->getUserId() === $identity['userId']) {
+            return (object) ['redirectionUrl' => $redirectUrl, 'httpCode' => 303];
+        }
+        $confirmations = $this->getLoginConfirmations();
+        while (count($confirmations) >= self::CONFIRMATION_LIMIT) {
+            array_shift($confirmations);
+        }
+        $confirmations[$id] = [
+            'token' => $token,
+            'codeRequest' => $requestId,
+            'proof' => $proof,
+            'userId' => $identity['userId'],
+            'email' => $identity['email'],
+            'expiresAt' => $identity['expiresAt'],
+            'sourceUserId' => $authenticated ? $this->user->getUserId() : null,
+            'redirectUrl' => $redirectUrl,
+        ];
+        $_SESSION[$this->getConfirmationSessionKey()] = $confirmations;
+        return (object) [
+            'redirectionUrl' => $this->getAbsoluteUserUrl() . '?' . self::CONFIRMATION_PARAMETER . '=' . $id,
+            'httpCode' => 303,
+        ];
     }
 
     /**
@@ -152,6 +171,21 @@ class UserModel implements SeablastModelInterface
         $userUrl = rtrim($this->configuration->getString(SeablastConstant::SB_APP_ROOT_ABSOLUTE_URL), '/')
             . $this->getUserRoute();
         return $trailingSlash && $this->getUserRoute() !== '/' ? $userUrl . '/' : $userUrl;
+    }
+
+    /** @return array<string, array{account: string, expiresAt: int, redirectUrl: string, issued: bool}> */
+    private function getCodeRequests(): array
+    {
+        $key = $this->getConfirmationSessionKey() . ':codes';
+        /** @var array<string, array{account: string, expiresAt: int, redirectUrl: string, issued: bool}> $requests */
+        $requests = $_SESSION[$key] ?? [];
+        foreach ($requests as $id => $request) {
+            if ($request['expiresAt'] <= time()) {
+                unset($requests[$id]);
+            }
+        }
+        $_SESSION[$key] = $requests;
+        return $requests;
     }
 
     /**
@@ -221,6 +255,7 @@ class UserModel implements SeablastModelInterface
      * Returns live confirmations in insertion order; expiry is the original token expiry.
      *
      * @return array<string, array{
+     *     codeRequest?: string|null, proof?: string|null,
      *     token: string, userId: int, email: string, expiresAt: int, sourceUserId: int|null, redirectUrl: string
      * }>
      */
@@ -228,6 +263,7 @@ class UserModel implements SeablastModelInterface
     {
         $key = $this->getConfirmationSessionKey();
         /** @var array<string, array{
+         *     codeRequest?: string|null, proof?: string|null,
          *     token: string, userId: int, email: string, expiresAt: int, sourceUserId: int|null, redirectUrl: string
          * }> $confirmations
          */
@@ -285,6 +321,38 @@ class UserModel implements SeablastModelInterface
         return $csrfTokenManager->isTokenValid(new CsrfToken('sb_json', $this->superglobals->post['csrfToken']));
     }
 
+    /** Show the same form after a throttled request without granting access to another session's code. */
+    private function issueLoginCode(EmailLoginCode $codes, string $email): stdClass
+    {
+        $this->sendConfirmationHeaders();
+        $requests = $this->getCodeRequests();
+        $account = $codes->accountHash($email);
+        $request = $this->user->issueEmailCode($codes, $email);
+        if ($request === null) {
+            foreach (array_reverse($requests, true) as $id => $previous) {
+                if ($previous['account'] === $account) {
+                    return $this->showCodeForm($id);
+                }
+            }
+        }
+        $id = $request['requestId'] ?? bin2hex(random_bytes(16));
+        while (count($requests) >= self::CONFIRMATION_LIMIT) {
+            array_shift($requests);
+        }
+        $requests[$id] = [
+            'account' => $account,
+            'expiresAt' => $request['expiresAt'] ?? time() + 900,
+            'redirectUrl' => rtrim($this->configuration->getString(SeablastConstant::SB_APP_ROOT_ABSOLUTE_URL), '/')
+                . $this->getCurrentReturnUrl(),
+            'issued' => $request !== null,
+        ];
+        $_SESSION[$this->getConfirmationSessionKey() . ':codes'] = $requests;
+        if ($request !== null) {
+            $this->sendLoginEmail($email, $request['token'], $request['code']);
+        }
+        return $this->showCodeForm($id);
+    }
+
     /**
      * Different response for the current authentication state.
      * @return stdClass
@@ -309,6 +377,12 @@ class UserModel implements SeablastModelInterface
                 return $this->beginLoginConfirmation($authenticated);
             }
             return $this->processLoginConfirmation($authenticated, $method === 'POST');
+        }
+        if (
+            $method === 'POST' && (array_key_exists('loginCode', $this->superglobals->post)
+                || array_key_exists('loginCodeRequest', $this->superglobals->post))
+        ) {
+            return $this->processLoginCode($authenticated);
         }
         if ($authenticated) {
             if (isset($this->superglobals->get['logout'])) {
@@ -353,11 +427,21 @@ class UserModel implements SeablastModelInterface
         }
         if ($method === 'GET') {
             // First visit
-            return (object) [
+            $result = (object) [
                 'showLogin' => true,
                 'showLogout' => false,
                 'message' => $this->loginMessage($emailLogin),
             ];
+            if (EmailLoginCode::forRequest($this->configuration, $this->superglobals->server) !== null) {
+                $requests = $this->getCodeRequests();
+                if ($requests !== []) {
+                    $this->sendConfirmationHeaders();
+                    end($requests);
+                    $result->loginCodeRequest = key($requests);
+                    $result->loginCodeUrl = $this->getAbsoluteUserUrl(false);
+                }
+            }
+            return $result;
         } elseif ($method === 'POST') {
             if (array_key_exists('email', $this->superglobals->post) && !$emailLogin->isAvailable()) {
                 return $this->loginError(false, 'Přihlášení e-mailem momentálně není dostupné.');
@@ -382,16 +466,7 @@ class UserModel implements SeablastModelInterface
                             'message' => 'Token mismatch.',
                     ];
                 }
-                $verifier = $this->turnstileVerifier ?? new TurnstileVerifier($this->configuration);
-                $turnstileToken = $this->superglobals->post['cf-turnstile-response'] ?? null;
-                $turnstileEnabled = $verifier->isEnabled();
-                if ($turnstileEnabled && !is_string($turnstileToken)) {
-                    Debugger::log('Turnstile verification rejected: missing_or_non_string_token', ILogger::DEBUG);
-                }
-                if (
-                    (!$turnstileEnabled && $emailLogin->getSiteKey() !== '')
-                    || ($turnstileEnabled && (!is_string($turnstileToken) || !$verifier->verify($turnstileToken)))
-                ) {
+                if (!$this->verifyTurnstile($emailLogin, 'login_email')) {
                     return (object) [
                         'showLogin' => true,
                         'showLogout' => false,
@@ -400,7 +475,11 @@ class UserModel implements SeablastModelInterface
                 }
                 // Assertion only for static analysis as it was already checked above with filter_var.
                 Assert::email($email);
+                $codes = EmailLoginCode::forRequest($this->configuration, $this->superglobals->server);
                 try {
+                    if ($codes !== null) {
+                        return $this->issueLoginCode($codes, $email);
+                    }
                     if ($this->user->isLoginEmailRecentlyRequested($email)) {
                         $this->user->assertRegistrationAllowed($email);
                     } else {
@@ -409,6 +488,12 @@ class UserModel implements SeablastModelInterface
                     }
                 } catch (RegistrationDomainDeniedException $exception) {
                     return $this->loginError(false, RegistrationDomainDeniedException::USER_MESSAGE);
+                } catch (\Throwable $exception) {
+                    if ($codes === null) {
+                        throw $exception;
+                    }
+                    Debugger::log('Email code request failed: ' . get_class($exception), ILogger::ERROR);
+                    return $this->loginError(false, 'Přihlášení e-mailem momentálně není dostupné.');
                 }
                 return (object) [
                         'showLogin' => false,
@@ -455,6 +540,54 @@ class UserModel implements SeablastModelInterface
         return $socialLogin ? 'Přihlaste se.' : 'Přihlášení momentálně není dostupné.';
     }
 
+    private function processLoginCode(bool $authenticated): stdClass
+    {
+        $code = EmailLoginCode::normalize($this->superglobals->post['loginCode'] ?? null);
+        unset($this->superglobals->post['loginCode']);
+        $this->sendConfirmationHeaders();
+        $codes = EmailLoginCode::forRequest($this->configuration, $this->superglobals->server);
+        $message = 'Přihlašovací kód je neplatný nebo již vypršel.'
+            . ' Můžete použít odkaz z e-mailu nebo požádat o nový.';
+        if ($codes === null || !$this->hasValidCsrfToken()) {
+            return $this->loginError($authenticated, $message);
+        }
+        $id = $this->superglobals->post['loginCodeRequest'] ?? null;
+        $requests = $this->getCodeRequests();
+        $request = is_string($id) ? ($requests[$id] ?? null) : null;
+        if (!$this->verifyTurnstile(new EmailLoginForm($this->configuration), 'login_code')) {
+            $error = 'Ověření proti spamu se nezdařilo. Zkuste to prosím znovu.';
+            return is_string($id) && $request !== null
+                ? $this->showCodeForm($id, $error) : $this->loginError($authenticated, $error);
+        }
+        $confirmationId = bin2hex(random_bytes(16));
+        try {
+            $identity = $this->user->verifyEmailCode(
+                $codes,
+                is_string($id) && $request !== null && $request['issued'] ? $id : null,
+                $code,
+                $confirmationId
+            );
+        } catch (\Throwable $exception) {
+            Debugger::log('Email code verification failed: ' . get_class($exception), ILogger::ERROR);
+            $identity = null;
+        }
+        if (!is_string($id) || $request === null) {
+            return $this->loginError($authenticated, $message);
+        }
+        if ($identity === null) {
+            return $this->showCodeForm($id, $message);
+        }
+        return $this->createConfirmation(
+            $authenticated,
+            $identity,
+            $request['redirectUrl'],
+            $confirmationId,
+            '',
+            $id,
+            $identity['proof']
+        );
+    }
+
     /**
      * Renders or explicitly confirms the account shown when the email link was opened.
      */
@@ -481,7 +614,24 @@ class UserModel implements SeablastModelInterface
                 return (object) ['redirectionUrl' => $this->getAbsoluteUserUrl(false), 'httpCode' => 303];
             }
         }
-        $identity = $this->user->getIdentityForEmailToken($confirmation['token']);
+        $requestId = $confirmation['codeRequest'] ?? null;
+        $proof = $confirmation['proof'] ?? '';
+        $codes = null;
+        if ($requestId !== null) {
+            $codes = EmailLoginCode::forRequest($this->configuration, $this->superglobals->server);
+            if ($codes === null || !isset($this->getCodeRequests()[$requestId])) {
+                $this->discardLoginConfirmation($id);
+                return $this->loginError($authenticated);
+            }
+            try {
+                $identity = $this->user->getIdentityForEmailCode($codes, $requestId, $id, $proof);
+            } catch (\Throwable $exception) {
+                Debugger::log('Email code lookup failed: ' . get_class($exception), ILogger::ERROR);
+                return $this->loginError($authenticated, 'Přihlášení se nezdařilo. Zkuste to prosím znovu.');
+            }
+        } else {
+            $identity = $this->user->getIdentityForEmailToken($confirmation['token']);
+        }
         if ($identity === null || $identity['userId'] !== $confirmation['userId']) {
             $this->discardLoginConfirmation($id);
             return $this->loginError($authenticated);
@@ -502,7 +652,10 @@ class UserModel implements SeablastModelInterface
             return $this->loginError($authenticated, 'Přihlášení se nezdařilo. Zkuste to prosím znovu.');
         }
         try {
-            if (!$this->user->loginWithEmailToken($confirmation['token'], $confirmation['userId'])) {
+            $accepted = $codes !== null
+                ? $this->user->loginWithEmailCode($codes, $requestId, $id, $proof, $confirmation['userId'])
+                : $this->user->loginWithEmailToken($confirmation['token'], $confirmation['userId']);
+            if (!$accepted) {
                 $this->discardLoginConfirmation($id);
                 return $this->loginError($authenticated);
             }
@@ -511,7 +664,7 @@ class UserModel implements SeablastModelInterface
             Debugger::log('Email login confirmation failed: ' . get_class($exception), ILogger::ERROR);
             return $this->loginError($authenticated, 'Přihlášení se nezdařilo. Zkuste to prosím znovu.');
         }
-        unset($_SESSION[$this->getConfirmationSessionKey()]);
+        unset($_SESSION[$this->getConfirmationSessionKey()], $_SESSION[$this->getConfirmationSessionKey() . ':codes']);
         (new CsrfTokenManager())->removeToken('sb_json');
         // This answer wouldn't show the menu for authenticated users
         //return (object) [
@@ -578,6 +731,7 @@ class UserModel implements SeablastModelInterface
             parse_str($parts['query'], $query);
         }
         unset($query[self::TOKEN_PARAMETER], $query[self::RETURN_URL_PARAMETER], $query[self::CONFIRMATION_PARAMETER]);
+        unset($query['loginCode'], $query['loginCodeRequest']);
         $queryString = http_build_query($query, '', '&', PHP_QUERY_RFC3986);
         return $parts['path'] . ($queryString === '' ? '' : '?' . $queryString);
     }
@@ -603,14 +757,14 @@ class UserModel implements SeablastModelInterface
      * @param string $token
      * @return void
      */
-    private function sendLoginEmail(string $emailAddress, string $token): void
+    private function sendLoginEmail(string $emailAddress, string $token, ?string $code = null): void
     {
         $loginUrl = $this->buildLoginUrl($token);
         $isNewUser = $this->user->isNewUser();
         $template = $this->configuration->getString(
             $isNewUser ? AuthConstant::TEXT_EMAIL_REGISTRATION : AuthConstant::TEXT_EMAIL_LOGIN
         );
-        $plainText = LoginEmailRenderer::plainText($template, $loginUrl);
+        $plainText = LoginEmailRenderer::plainText($template, $loginUrl, $code);
         if (!$this->configuration->flag->status(SeablastConstant::USER_MAIL_ENABLED)) {
             Debugger::barDump('Sending emails is not enabled');
             return;
@@ -627,9 +781,35 @@ class UserModel implements SeablastModelInterface
             $subject,
             $plainText,
             [
-                'html' => LoginEmailRenderer::html($template, $loginUrl, $buttonLabel),
+                'html' => LoginEmailRenderer::html($template, $loginUrl, $buttonLabel, $code),
             ]
         );
         Debugger::barDump($this->configuration->getString(SeablastConstant::FROM_MAIL_ADDRESS), 'Email sent from');
+    }
+
+    private function showCodeForm(string $id, string $message = ''): stdClass
+    {
+        return (object) [
+            'showLogin' => false,
+            'showLogout' => false,
+            'message' => $message !== '' ? $message
+                : 'Zkontrolujte svůj e-mail. Můžete otevřít odkaz nebo zadat přihlašovací kód.',
+            'loginCodeRequest' => $id,
+            'loginCodeUrl' => $this->getAbsoluteUserUrl(false),
+        ];
+    }
+
+    private function verifyTurnstile(EmailLoginForm $form, string $action): bool
+    {
+        $verifier = $this->turnstileVerifier ?? new TurnstileVerifier($this->configuration);
+        if (!$verifier->isEnabled()) {
+            return $form->getSiteKey() === '';
+        }
+        $token = $this->superglobals->post['cf-turnstile-response'] ?? null;
+        if (!is_string($token)) {
+            Debugger::log('Turnstile verification rejected: missing_or_non_string_token', ILogger::DEBUG);
+            return false;
+        }
+        return $verifier->verify($token, $action);
     }
 }

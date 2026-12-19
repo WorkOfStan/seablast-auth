@@ -20,6 +20,18 @@ class AuthConstant
     public const CLOUDFLARE_TURNSTILE_SECRET_KEY = 'AuthApp:CLOUDFLARE_TURNSTILE_SECRET_KEY';
     /** @var string string Public Cloudflare Turnstile site key */
     public const CLOUDFLARE_TURNSTILE_SITE_KEY = 'AuthApp:CLOUDFLARE_TURNSTILE_SITE_KEY';
+    /** @var string int Maximum failed codes per account in 30 minutes */
+    public const EMAIL_CODE_FAILURE_ACCOUNT_LIMIT = 'AuthApp:EMAIL_CODE_FAILURE_ACCOUNT_LIMIT';
+    /** @var string int Maximum failed codes per application in 15 minutes */
+    public const EMAIL_CODE_FAILURE_APP_LIMIT = 'AuthApp:EMAIL_CODE_FAILURE_APP_LIMIT';
+    /** @var string int Maximum failed codes per IP in 15 minutes */
+    public const EMAIL_CODE_FAILURE_IP_LIMIT = 'AuthApp:EMAIL_CODE_FAILURE_IP_LIMIT';
+    /** @var string int Maximum new code emails per address in 15 minutes */
+    public const EMAIL_CODE_REQUEST_ACCOUNT_LIMIT = 'AuthApp:EMAIL_CODE_REQUEST_ACCOUNT_LIMIT';
+    /** @var string int Maximum new code emails per application in 15 minutes */
+    public const EMAIL_CODE_REQUEST_APP_LIMIT = 'AuthApp:EMAIL_CODE_REQUEST_APP_LIMIT';
+    /** @var string int Maximum new code emails per IP in 15 minutes */
+    public const EMAIL_CODE_REQUEST_IP_LIMIT = 'AuthApp:EMAIL_CODE_REQUEST_IP_LIMIT';
     /** @var string string Facebook API version */
     public const FACEBOOK_API_VERSION = 'AuthApp:FACEBOOK_API_VERSION';
     /** @var string string Facebook App ID */
@@ -32,6 +44,8 @@ class AuthConstant
     public const FLAG_SOCIAL_LOGIN_CUSTOM = 'AuthApp:FLAG_SOCIAL_LOGIN_CUSTOM';
     /** @var string bool Enable email login requests (default off). Protect public forms with Turnstile. */
     public const FLAG_USE_EMAIL_LOGIN = 'AuthApp:FLAG_USE_EMAIL_LOGIN';
+    /** @var string bool Include a session-bound login code in email over HTTPS (default off) */
+    public const FLAG_USE_EMAIL_LOGIN_CODE = 'AuthApp:FLAG_USE_EMAIL_LOGIN_CODE';
     /** @var string bool Use or not use a social login */
     public const FLAG_USE_SOCIAL_LOGIN = 'AuthApp:FLAG_USE_SOCIAL_LOGIN';
     /** @var string string Display name for the default sender email address */

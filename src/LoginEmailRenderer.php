@@ -13,8 +13,23 @@ namespace Seablast\Auth;
  */
 class LoginEmailRenderer
 {
+    /** @var string Optional standalone code in the login or registration message */
+    public const CODE_PLACEHOLDER = '%CODE%';
     /** @var string Placeholder for the login URL within the template */
     public const URL_PLACEHOLDER = '%URL%';
+
+    private static function codeTemplate(string $template, ?string $code): string
+    {
+        if ($code === null) {
+            $template = (string) preg_replace('/^[ \t]*%CODE%[ \t]*(?:\r?\n|\z)/m', '', $template);
+            return str_replace(self::CODE_PLACEHOLDER, '', $template);
+        }
+        if (strpos($template, self::CODE_PLACEHOLDER) === false) {
+            $template .= "\n\nV prohlížeči, ve kterém jste o přihlášení požádali, můžete zadat kód:"
+                . "\n\n%CODE%\n\nOdkaz i kód platí 15 minut. Přihlášení lze dokončit pouze jednou.";
+        }
+        return str_replace(self::CODE_PLACEHOLDER, EmailLoginCode::format($code), $template);
+    }
 
     /**
      * HTML part (multipart/alternative counterpart of plainText()).
@@ -24,8 +39,13 @@ class LoginEmailRenderer
      * @param string $buttonLabel Text of the button
      * @return string
      */
-    public static function html(string $template, string $url, string $buttonLabel): string
-    {
+    public static function html(
+        string $template,
+        string $url,
+        string $buttonLabel,
+        ?string $code = null
+    ): string {
+        $template = self::codeTemplate($template, $code);
         $escapedUrl = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
         $button = '</p>' . PHP_EOL
             . '<table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin:16px 0;"><tr>'
@@ -75,8 +95,9 @@ class LoginEmailRenderer
      * @param string $url Login URL
      * @return string
      */
-    public static function plainText(string $template, string $url): string
+    public static function plainText(string $template, string $url, ?string $code = null): string
     {
+        $template = self::codeTemplate($template, $code);
         $parts = explode(self::URL_PLACEHOLDER, $template);
         $result = '';
         foreach ($parts as $index => $part) {

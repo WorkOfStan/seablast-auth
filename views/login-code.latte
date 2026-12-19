@@ -1,0 +1,20 @@
+{var $codeForm = new \Seablast\Auth\EmailLoginForm($configuration)}
+{if $codeForm->isAvailable() && $configuration->flag->status('AuthApp:FLAG_USE_EMAIL_LOGIN_CODE') && !empty($loginCodeRequest)}
+    {var $codeSiteKey = $codeForm->getSiteKey()}
+    <script n:if="$codeSiteKey !== '' && !$showLogin" n:attr="nonce: $cspNonce ?? null"
+        src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <details n:attr="open: !$showLogin">
+        <summary>Už mám přihlašovací kód</summary>
+        <form method="post" action="{$loginCodeUrl}">
+            <input type="hidden" name="csrfToken" value="{$csrfToken}">
+            <input type="hidden" name="loginCodeRequest" value="{$loginCodeRequest}">
+            <label>Přihlašovací kód z e-mailu
+                <input type="text" name="loginCode" inputmode="numeric" autocomplete="one-time-code"
+                    maxlength="9" pattern="[0-9]{4} ?[0-9]{4}" placeholder="0000 0000" required>
+            </label>
+            <div n:if="$codeSiteKey !== ''" class="cf-turnstile" data-action="login_code"
+                data-sitekey="{$codeSiteKey}" data-refresh-expired="auto"></div>
+            <button type="submit">Pokračovat</button>
+        </form>
+    </details>
+{/if}

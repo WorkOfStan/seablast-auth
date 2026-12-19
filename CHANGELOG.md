@@ -26,6 +26,11 @@ feat!: Disable email login and registration requests by default
 ### Changed
 
 - Require `AuthConstant::FLAG_USE_EMAIL_LOGIN` to display the bundled email form and accept requests for new links in `UserModel`, even when Turnstile is already configured.
+- Simplify the group membership lookup using the foreign key and preserve membership expiration checks.
+
+### Fixed
+
+- Report missing social login scripts through ErrorLogger after retry exhaustion and reset the retry counter on success.
 
 ### Security
 

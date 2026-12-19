@@ -143,12 +143,11 @@ class GroupManager
     {
         $membershipHourStart = self::roundDownToHour(time());
         $rows = $this->fetchRows(
-            'SELECT DISTINCT ug.group_id FROM `' . $this->tablePrefix . 'group` g INNER JOIN `'
-            . $this->tablePrefix . 'user_group` ug ON g.id = ug.group_id WHERE ug.user_id = ?'
-            . ' AND (ug.valid_to IS NULL OR ug.valid_to > FROM_UNIXTIME(?))',
+            'SELECT DISTINCT group_id FROM `' . $this->tablePrefix . 'user_group` WHERE user_id = ?'
+            . ' AND (valid_to IS NULL OR valid_to > FROM_UNIXTIME(?))',
             'ii',
             [$this->userId, $membershipHourStart]
-        ); // TODO maybe just `WHERE user_id` would be sufficient. Or I want group name as well here?
+        );
         // Transform to int[]
         $groups = [];
         foreach ($rows as $row) {

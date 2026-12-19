@@ -7,17 +7,28 @@
   function passTokenToApi(token, apiRoute) {
     const alert = document.getElementById('sb-social-login-error');
     alert.textContent = '';
-    if (++counterSATTry > 30) {
-      console.error('Cannot find sendAuthToken to use ' + apiRoute);
-      {* todo let server know *}
-      counterSATTry = 0; // reset to allow another try
-      return;
-    }
-    if (typeof window.sendAuthToken === 'undefined') {
+    if (typeof window.sendAuthToken !== 'function') {
+      if (++counterSATTry > 30) {
+        counterSATTry = 0; // reset to allow another try
+        const message = 'Cannot find sendAuthToken to use ' + apiRoute;
+        if (typeof ErrorLogger === 'function' && typeof API_BASE === 'string'
+            && typeof csrfToken === 'string' && csrfToken !== '') {
+          try {
+            const errorLogger = new ErrorLogger(csrfToken, API_BASE);
+            errorLogger.log(message);
+            return;
+          } catch {
+            // Fall back to the console if the logging dependencies fail.
+          }
+        }
+        console.error(message);
+        return;
+      }
       // Retry loading after a short delay if window.sendAuthToken is not yet ready
       //console.log('retry ' + counterSATTry + ' till sAT ready', token, apiRoute);
       setTimeout(passTokenToApi, 320, token, apiRoute);
     } else {
+        counterSATTry = 0;
         /** @type import('./vendor/seablast/seablast/assets/scripts/Environment.js').Environment */
         const env = {
           API_BASE,

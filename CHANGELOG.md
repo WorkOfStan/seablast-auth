@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.1] - 2026-12-20
 
+style: Add documented BEM classes for styling bundled controls
+
 ### Added
 
 - Add documented BEM classes prefixed with `sb-auth-` for styling the bundled login, code, logout, social login and confirmation controls.

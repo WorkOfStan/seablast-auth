@@ -396,7 +396,7 @@ the web-accessible `vendor/seablast` tree; host applications own web access rule
 
 #### Styling the bundled controls
 
-Use the `sb-auth-` classes in your application's stylesheet without overriding Latte templates.
+Use the `sb-auth-` classes in your application's style sheet without overriding Latte templates.
 The classes follow [BEM (Block, Element, Modifier)](https://en.bem.info/methodology/quick-start/).
 Each component is a block. Append `__element` to target a control or `--modifier` to target a component state.
 

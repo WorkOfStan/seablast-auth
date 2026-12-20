@@ -1,28 +1,30 @@
-{if isset($showLoginConfirmation) && $showLoginConfirmation}
-    {include 'inherite.latte', latte => 'login-confirmation.latte'}
-{else}
-<div>
-  {include 'inherite.latte', latte => 'login-form.latte'}
-  {if !empty($loginCodeRequest)}
-    {include 'inherite.latte', latte => 'login-code.latte'}
-  {/if}
+<div class="sb-auth-user-control">
+    {if isset($showLoginConfirmation) && $showLoginConfirmation}
+        {include 'inherite.latte', latte => 'login-confirmation.latte'}
+    {else}
+    <div class="sb-auth-user-control__login">
+      {include 'inherite.latte', latte => 'login-form.latte'}
+      {if !empty($loginCodeRequest)}
+        {include 'inherite.latte', latte => 'login-code.latte'}
+      {/if}
+    </div>
+    {if !$configuration->flag->status('SB:USER_IS_AUTHENTICATED') && $configuration->flag->status('AuthApp:FLAG_USE_SOCIAL_LOGIN') && $showLogin}
+        <div class="sb-auth-user-control__facebook" n:if="$configuration->exists('AuthApp:FACEBOOK_APP_ID') && $configuration->exists('AuthApp:FACEBOOK_APP_SECRET')">
+          <hr>
+          {include 'inherite.latte', latte => 'login-social-facebook-html.latte'}
+        </div>
+        <div class="sb-auth-user-control__google" n:if="$configuration->exists('AuthApp:GOOGLE_CLIENT_ID')">
+          <hr>
+          <script>localStorage.removeItem('isLoggedInGoogle');</script>
+          {include 'inherite.latte', latte => 'login-social-google-html.latte'}
+        </div>
+        {if $configuration->exists('AuthApp:FACEBOOK_APP_ID') && $configuration->exists('AuthApp:FACEBOOK_APP_SECRET')}
+        {include 'inherite.latte', latte => 'login-social-facebook-script.latte'}
+        {/if}
+        {if $configuration->exists('AuthApp:GOOGLE_CLIENT_ID')}
+        {include 'inherite.latte', latte => 'login-social-google-script.latte'}
+        {/if}
+        {include 'inherite.latte', latte => 'login-social-common-script.latte'}
+    {/if}
+    {/if}
 </div>
-{if !$configuration->flag->status('SB:USER_IS_AUTHENTICATED') && $configuration->flag->status('AuthApp:FLAG_USE_SOCIAL_LOGIN') && $showLogin}
-    <div n:if="$configuration->exists('AuthApp:FACEBOOK_APP_ID') && $configuration->exists('AuthApp:FACEBOOK_APP_SECRET')">
-      <hr>
-      {include 'inherite.latte', latte => 'login-social-facebook-html.latte'}
-    </div>
-    <div n:if="$configuration->exists('AuthApp:GOOGLE_CLIENT_ID')">
-      <hr>
-      <script>localStorage.removeItem('isLoggedInGoogle');</script>
-      {include 'inherite.latte', latte => 'login-social-google-html.latte'}
-    </div>
-    {if $configuration->exists('AuthApp:FACEBOOK_APP_ID') && $configuration->exists('AuthApp:FACEBOOK_APP_SECRET')}
-    {include 'inherite.latte', latte => 'login-social-facebook-script.latte'}
-    {/if}
-    {if $configuration->exists('AuthApp:GOOGLE_CLIENT_ID')}
-    {include 'inherite.latte', latte => 'login-social-google-script.latte'}
-    {/if}
-    {include 'inherite.latte', latte => 'login-social-common-script.latte'}
-{/if}
-{/if}

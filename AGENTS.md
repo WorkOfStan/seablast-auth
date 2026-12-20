@@ -37,21 +37,22 @@ See [Validation](#validation) for unit, template, DB, and concurrency tests.
 
 ## Commands
 
-PowerShell (never invoke `.sh` helpers directly; use Git Bash):
+Run these commands directly in PowerShell from the repository root.
 
 ```powershell
 $env:COMPOSER_CACHE_DIR = "$PWD\.composer-cache"
 php "C:\ProgramData\ComposerSetup\bin\composer.phar" install
 php vendor/bin/phpunit --do-not-cache-result
 php -l src/IdentityManager.php
-& "C:\Program Files\Git\bin\bash.exe" -lc "./blast.sh phpstan"
-& "C:\Program Files\Git\bin\bash.exe" -lc "./blast.sh phpstan-remove"
+php blast.php phpstan
+php blast.php phpstan-remove
 ```
 
 Run PHPStan setup/check before cleanup. Do not modify Composer or run `self-update`.
-[./test.sh](test.sh) also runs Composer **update**, testing migrations, then PHPUnit;
-if `conf/phinx.local.php` is absent it copies the dist template and exits for configuration.
-Use it explicitly through Git Bash only when that broader setup is intended.
+For the full development workflow, run `php blast.php`. It checks the environment,
+runs Composer **update**, migrates `testing`, runs PHPUnit, then migrates `development`
+after the tests pass. Verify both database targets before running it. If
+`conf/phinx.local.php` is missing, Blast copies the dist template and exits for configuration.
 
 ## Local Setup
 

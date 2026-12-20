@@ -132,6 +132,10 @@ class EmailLoginConfirmationTest extends TestCase
             $params = $this->createModel($identity, ['loginConfirmation' => $id])->knowledge();
             $params->csrfToken = 'csrf-value';
             $html = (new Engine())->renderToString(__DIR__ . '/../views/login-confirmation.latte', (array) $params);
+            $this->assertStringContainsString('class="sb-auth-login-confirmation__confirm"', $html);
+            $this->assertStringContainsString('class="sb-auth-login-confirmation__cancel"', $html);
+            $modifier = 'sb-auth-login-confirmation--switch-account';
+            $this->assertSame($currentUserId !== null, strpos($html, $modifier) !== false);
             $this->assertStringContainsString('&lt;bob@example.com&gt;', $html);
             $this->assertStringNotContainsString('<bob@example.com>', $html);
             $this->assertStringNotContainsString('email-token', $html);

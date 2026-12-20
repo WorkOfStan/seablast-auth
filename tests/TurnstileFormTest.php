@@ -186,6 +186,9 @@ class TurnstileFormTest extends TestCase
         $this->assertSame('Přihlaste se.', $params->message);
         $params->configuration = $configuration;
         $html = (new Engine())->renderToString(__DIR__ . '/../views/user-control.latte', (array) $params);
+        $this->assertStringContainsString('class="sb-auth-user-control"', $html);
+        $this->assertStringContainsString('class="sb-auth-user-control__google"', $html);
+        $this->assertStringContainsString('class="sb-auth-user-control__facebook"', $html);
         $this->assertStringContainsString('g_id_signin', $html);
         $this->assertStringContainsString('fb:login-button', $html);
         $this->assertStringNotContainsString('facebook-secret', $html);
@@ -234,6 +237,10 @@ class TurnstileFormTest extends TestCase
                 $parameters['cspNonce'] = $nonce;
             }
             $html = (new Engine())->renderToString(__DIR__ . '/../views/login-form.latte', $parameters);
+            $this->assertStringContainsString('class="sb-auth-login-form__email"', $html);
+            $this->assertStringContainsString('class="sb-auth-login-form__submit"', $html);
+            $captcha = 'cf-turnstile sb-auth-login-form__captcha';
+            $this->assertSame($enabled, strpos($html, $captcha) !== false);
             $this->assertStringContainsString('name="email"', $html);
             $this->assertStringContainsString('name="csrfToken"', $html);
             $this->assertSame($enabled, strpos($html, 'data-sitekey="public-site"') !== false);

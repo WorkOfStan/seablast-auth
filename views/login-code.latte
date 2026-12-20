@@ -3,18 +3,18 @@
     {var $codeSiteKey = $codeForm->getSiteKey()}
     <script n:if="$codeSiteKey !== '' && !$showLogin" n:attr="nonce: $cspNonce ?? null"
         src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-    <details n:attr="open: !$showLogin">
-        <summary>Už mám přihlašovací kód</summary>
-        <form method="post" action="{$loginCodeUrl}">
+    <details class="sb-auth-login-code" n:attr="open: !$showLogin">
+        <summary class="sb-auth-login-code__summary">Už mám přihlašovací kód</summary>
+        <form class="sb-auth-login-code__form" method="post" action="{$loginCodeUrl}">
             <input type="hidden" name="csrfToken" value="{$csrfToken}">
             <input type="hidden" name="loginCodeRequest" value="{$loginCodeRequest}">
-            <label>Přihlašovací kód z e-mailu
-                <input type="text" name="loginCode" inputmode="numeric" autocomplete="one-time-code"
+            <label class="sb-auth-login-code__label">Přihlašovací kód z e-mailu
+                <input class="sb-auth-login-code__code" type="text" name="loginCode" inputmode="numeric" autocomplete="one-time-code"
                     maxlength="9" pattern="{='[0-9]{4} ?[0-9]{4}'}" placeholder="0000 0000" required>
             </label>
-            <div n:if="$codeSiteKey !== ''" class="cf-turnstile" data-action="login_code"
+            <div n:if="$codeSiteKey !== ''" class="cf-turnstile sb-auth-login-code__captcha" data-action="login_code"
                 data-sitekey="{$codeSiteKey}" data-refresh-expired="auto"></div>
-            <button type="submit">Pokračovat</button>
+            <button class="sb-auth-login-code__submit" type="submit">Pokračovat</button>
         </form>
     </details>
 {/if}

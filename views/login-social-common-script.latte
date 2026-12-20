@@ -2,8 +2,13 @@
 <div id="sb-social-login-error" role="alert"></div>
 <script>
   globalThis.counterSATTry = 0; // resets the counter even if multiple declarations occur
-  {*// Wait for window.sendAuthToken and then pass the token to apiRoute
-  // string, string: void *}
+  /**
+   * Wait for window.sendAuthToken and then submit the authentication token.
+   *
+   * @param { string } token Authentication token from the social provider.
+   * @param { 'facebook'|'google' } apiRoute Social login provider.
+   * @returns { void }
+   */
   function passTokenToApi(token, apiRoute) {
     const alert = document.getElementById('sb-social-login-error');
     alert.textContent = '';

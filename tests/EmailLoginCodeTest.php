@@ -128,6 +128,9 @@ class EmailLoginCodeTest extends TestCase
             $this->assertSame(1, substr_count($html, 'turnstile/v0/api.js'));
             $this->assertSame(1, substr_count($html, 'nonce="nonce"'));
             $this->assertSame((int) $showLogin, substr_count($html, 'data-action="login_email"'));
+            $this->assertStringContainsString('class="sb-auth-login-code"', $html);
+            $this->assertStringContainsString('class="sb-auth-login-code__code"', $html);
+            $this->assertStringContainsString('class="cf-turnstile sb-auth-login-code__captcha"', $html);
             $this->assertStringContainsString('data-action="login_code"', $html);
             $this->assertStringContainsString('pattern="[0-9]{4} ?[0-9]{4}"', html_entity_decode($html));
             $this->assertStringNotContainsString('private-key', $html);

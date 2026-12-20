@@ -400,24 +400,24 @@ Use the `sb-auth-` classes in your application's stylesheet without overriding L
 The classes follow [BEM (Block, Element, Modifier)](https://en.bem.info/methodology/quick-start/).
 Each component is a block. Append `__element` to target a control or `--modifier` to target a component state.
 
-| Root class | Element suffixes |
-| --- | --- |
-| `sb-auth-user-control` | `__login`, `__facebook`, `__google` |
-| `sb-auth-login-form` | `__email-login`, `__form`, `__email`, `__captcha`, `__submit`, `__logout`, `__logout-link`, `__message` |
-| `sb-auth-login-code` | `__summary`, `__form`, `__label`, `__code`, `__captcha`, `__submit` |
-| `sb-auth-login-confirmation` | `__title`, `__message`, `__form`, `__confirm`, `__cancel` |
+| Root class                   | Element suffixes                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `sb-auth-user-control`       | `__login`, `__facebook`, `__google`                                                                     |
+| `sb-auth-login-form`         | `__email-login`, `__form`, `__email`, `__captcha`, `__submit`, `__logout`, `__logout-link`, `__message` |
+| `sb-auth-login-code`         | `__summary`, `__form`, `__label`, `__code`, `__captcha`, `__submit`                                     |
+| `sb-auth-login-confirmation` | `__title`, `__message`, `__form`, `__confirm`, `__cancel`                                               |
 
 The confirmation root also has `sb-auth-login-confirmation--switch-account` when switching accounts.
 The social classes target the provider wrappers. Applications supply all styling.
 
 ```css
 .sb-auth-login-form__form {
-    display: grid;
-    gap: 0.75rem;
+  display: grid;
+  gap: 0.75rem;
 }
 
 .sb-auth-login-confirmation--switch-account .sb-auth-login-confirmation__title {
-    font-weight: bold;
+  font-weight: bold;
 }
 ```
 

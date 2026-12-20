@@ -1,18 +1,20 @@
-{var $emailLogin = new \Seablast\Auth\EmailLoginForm($configuration)}
-<div n:if="$showLogin && $emailLogin->isAvailable()">
-    {* todo consider invoking Turnstile only in the case of providing email, not when social login would be used *}
-    {var $turnstileEnabled = $emailLogin->getSiteKey() !== ''}
-    <script n:if="$turnstileEnabled" n:attr="nonce: $cspNonce ?? null"
-        src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-    {* Show form with email and CSRF *}
-    <form method="POST">
-        <input type="email" name="email" placeholder="vas@email.cz" autofocus="true"/>
-        <input type="hidden" value="{$csrfToken}" name="csrfToken"/>
-        <div n:if="$turnstileEnabled" class="cf-turnstile" data-action="login_email"
-            data-sitekey="{$emailLogin->getSiteKey()}"></div>
-        <input type="submit" value="Ok">
-    </form>
+<div class="sb-auth-login-form">
+    {var $emailLogin = new \Seablast\Auth\EmailLoginForm($configuration)}
+    <div class="sb-auth-login-form__email-login" n:if="$showLogin && $emailLogin->isAvailable()">
+        {* todo consider invoking Turnstile only in the case of providing email, not when social login would be used *}
+        {var $turnstileEnabled = $emailLogin->getSiteKey() !== ''}
+        <script n:if="$turnstileEnabled" n:attr="nonce: $cspNonce ?? null"
+            src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        {* Show form with email and CSRF *}
+        <form class="sb-auth-login-form__form" method="POST">
+            <input class="sb-auth-login-form__email" type="email" name="email" placeholder="vas@email.cz" autofocus="true"/>
+            <input type="hidden" value="{$csrfToken}" name="csrfToken"/>
+            <div n:if="$turnstileEnabled" class="cf-turnstile sb-auth-login-form__captcha" data-action="login_email"
+                data-sitekey="{$emailLogin->getSiteKey()}"></div>
+            <input class="sb-auth-login-form__submit" type="submit" value="Ok">
+        </form>
+    </div>
+    {* class="g_id_signout" should prevent an automatic One Tap relogin *}
+    <p class="sb-auth-login-form__logout" n:if="$showLogout"><a href="{$configuration->getString('SB_APP_ROOT_ABSOLUTE_URL')}{$configuration->getString('AuthApp:USER_ROUTE')}/?logout" class="g_id_signout sb-auth-login-form__logout-link" rel="nofollow">Odhlásit{* todo fix: fails without Sb I18n ="Odhlásit"|translate*}{* todo Logout in English *}</a></p>
+    <p class="sb-auth-login-form__message" n:if="$message">{$message}</p>
 </div>
-{* class="g_id_signout" should prevent an automatic One Tap relogin *}
-<p n:if="$showLogout"><a href="{$configuration->getString('SB_APP_ROOT_ABSOLUTE_URL')}{$configuration->getString('AuthApp:USER_ROUTE')}/?logout" class="g_id_signout" rel="nofollow">Odhlásit{* todo fix: fails without Sb I18n ="Odhlásit"|translate*}{* todo Logout in English *}</a></p>
-<p n:if="$message">{$message}</p>

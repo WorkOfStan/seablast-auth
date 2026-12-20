@@ -394,6 +394,36 @@ Keep messages and logout controls outside that condition.
 Shared browser assets such as `send-auth-token.js` belong in core's `assets/` under
 the web-accessible `vendor/seablast` tree; host applications own web access rules.
 
+#### Styling the bundled controls
+
+Use the `sb-auth-` classes in your application's stylesheet without overriding Latte templates.
+The classes follow [BEM (Block, Element, Modifier)](https://en.bem.info/methodology/quick-start/).
+Each component is a block. Append `__element` to target a control or `--modifier` to target a component state.
+
+| Root class | Element suffixes |
+| --- | --- |
+| `sb-auth-user-control` | `__login`, `__facebook`, `__google` |
+| `sb-auth-login-form` | `__email-login`, `__form`, `__email`, `__captcha`, `__submit`, `__logout`, `__logout-link`, `__message` |
+| `sb-auth-login-code` | `__summary`, `__form`, `__label`, `__code`, `__captcha`, `__submit` |
+| `sb-auth-login-confirmation` | `__title`, `__message`, `__form`, `__confirm`, `__cancel` |
+
+The confirmation root also has `sb-auth-login-confirmation--switch-account` when switching accounts.
+The social classes target the provider wrappers. Applications supply all styling.
+
+```css
+.sb-auth-login-form__form {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.sb-auth-login-confirmation--switch-account .sb-auth-login-confirmation__title {
+    font-weight: bold;
+}
+```
+
+These classes are public API. Adding a class is a minor change. Renaming or removing one
+requires a major release. Use the classes directly so markup changes can preserve your styles.
+
 ### MailOut::send() method is a generic mail sender built on top of Symfony Mailer
 
 In order to send emails, the `SeablastConstant::USER_MAIL_ENABLED` flag MUST be activated.

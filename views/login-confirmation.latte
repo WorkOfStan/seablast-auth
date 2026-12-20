@@ -1,15 +1,17 @@
-{if $currentEmail !== null}
-    <h2>Přepnutí účtu</h2>
-    <p>Jste přihlášeni jako {$currentEmail}.</p>
-    <p>Přihlašujete se jako {$targetEmail}.</p>
-    <p>Chcete se přepnout na tento účet?</p>
-{else}
-    <h2>Potvrzení přihlášení</h2>
-    <p>Přihlásit se jako {$targetEmail}?</p>
-{/if}
-<form method="POST" action="{$loginConfirmationUrl}">
-    <input type="hidden" name="csrfToken" value="{$csrfToken}">
-    <input type="hidden" name="loginConfirmation" value="{$loginConfirmationId}">
-    <button type="submit" name="loginAction" value="confirm">{if $currentEmail !== null}Přepnout na {$targetEmail}{else}Přihlásit se{/if}</button>
-    <button type="submit" name="loginAction" value="cancel">{if $currentEmail !== null}Zůstat přihlášen jako {$currentEmail}{else}Zrušit{/if}</button>
-</form>
+<div n:class="sb-auth-login-confirmation, $currentEmail !== null ? 'sb-auth-login-confirmation--switch-account'">
+    {if $currentEmail !== null}
+        <h2 class="sb-auth-login-confirmation__title">Přepnutí účtu</h2>
+        <p class="sb-auth-login-confirmation__message">Jste přihlášeni jako {$currentEmail}.</p>
+        <p class="sb-auth-login-confirmation__message">Přihlašujete se jako {$targetEmail}.</p>
+        <p class="sb-auth-login-confirmation__message">Chcete se přepnout na tento účet?</p>
+    {else}
+        <h2 class="sb-auth-login-confirmation__title">Potvrzení přihlášení</h2>
+        <p class="sb-auth-login-confirmation__message">Přihlásit se jako {$targetEmail}?</p>
+    {/if}
+    <form class="sb-auth-login-confirmation__form" method="POST" action="{$loginConfirmationUrl}">
+        <input type="hidden" name="csrfToken" value="{$csrfToken}">
+        <input type="hidden" name="loginConfirmation" value="{$loginConfirmationId}">
+        <button class="sb-auth-login-confirmation__confirm" type="submit" name="loginAction" value="confirm">{if $currentEmail !== null}Přepnout na {$targetEmail}{else}Přihlásit se{/if}</button>
+        <button class="sb-auth-login-confirmation__cancel" type="submit" name="loginAction" value="cancel">{if $currentEmail !== null}Zůstat přihlášen jako {$currentEmail}{else}Zrušit{/if}</button>
+    </form>
+</div>
